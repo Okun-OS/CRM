@@ -62,7 +62,7 @@ export function MemberSettingsDrawer<M extends Member>({
       .catch((cause) => setError(cause instanceof ApiError ? cause.message : "Die Einstellungen konnten nicht geladen werden."));
   }, [member]);
 
-  async function save(events: { key: string; inApp: boolean; push: boolean }[]) {
+  async function save(events: { key: string; inApp: boolean; push: boolean; email: boolean }[]) {
     if (!member) return;
     setSaving(true);
     try {
@@ -125,8 +125,8 @@ export function MemberSettingsDrawer<M extends Member>({
             <div>
               <p className="text-sm font-semibold text-ink-900">Benachrichtigungen</p>
               <p className="text-xs text-ink-500">
-                Worüber {member.name} in der Glocke und per Push informiert wird. Die Person kann das unter Profil &amp; Sicherheit
-                selbst anpassen.
+                Worüber {member.name} in der Glocke, per Push und per E-Mail ({member.email}) informiert wird. Die Person kann das
+                unter Profil &amp; Sicherheit selbst anpassen.
               </p>
             </div>
             {error ? <p className="rounded-md bg-danger-50 px-3 py-2 text-xs text-danger-700">{error}</p> : null}

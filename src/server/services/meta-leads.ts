@@ -11,6 +11,7 @@ import { contextForApiKey } from "./api-keys";
 import { createLead, updateLead } from "./leads";
 import { createNote } from "./notes";
 import { notify, notifyWatchers } from "./notifications";
+import { metaLeadEmailRecipients } from "./notification-preferences";
 import {
   fetchMetaFormLeads,
   fetchMetaFormName,
@@ -541,7 +542,10 @@ async function importEvent(event: {
     await notify(ctx, { ...leadNotice, userId: owner, event: ["META_LEAD_OWN", "META_LEAD_ALL"] });
     // … und alle, die jeden neuen Meta-Lead sehen wollen.
     await notifyWatchers(ctx, "META_LEAD_ALL", [owner], leadNotice);
-    mail = await sendLeadNotification(ctx, page.notifyEmails, {
+    // Empfänger: die Liste der Facebook-Seite und alle, die laut ihren
+    // Benutzer-Einstellungen bei (eigenen oder allen) Meta-Leads eine E-Mail wollen.
+    const recipients = [...page.notifyEmails, ...(await metaLeadEmailRecipients(page.organizationId, owner))];
+    mail = await sendLeadNotification(ctx, recipients, {
       leadName: name,
       leadUrl: leadUrl(leadId),
       email: mapped.email,

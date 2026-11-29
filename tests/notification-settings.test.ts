@@ -9,7 +9,7 @@ import {
   updateMyNotificationSettings,
 } from "@/server/services/notification-preferences";
 import { getPushSetup, registerPushDevice, removePushDevice, sendTestPush } from "@/server/services/push-devices";
-import { connectMetaPages } from "@/server/services/meta-settings";
+import { connectMetaPages, getMetaOverview } from "@/server/services/meta-settings";
 import { recordMetaWebhook, processMetaLeadEvent } from "@/server/services/meta-leads";
 import { addMember, createTestOrganization } from "./setup/factories";
 
@@ -154,11 +154,18 @@ describe("Meta-Leads", () => {
   beforeEach(() => {
     process.env.META_APP_ID = "1234567890";
     process.env.META_APP_SECRET = APP_SECRET;
+    process.env.RESEND_API_KEY = "re_test";
+    process.env.MAIL_FROM = "crm@okun.test";
+    mails = [];
     const original = globalThis.fetch;
     vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
       const url = new URL(input);
       const path = url.pathname.replace(/^\/v[\d.]+\//, "");
       const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+      if (url.host === "api.resend.com") {
+        mails.push(JSON.parse(String(init?.body)));
+        return json({ id: "re_1" });
+      }
       if (path === "oauth/access_token") return json({ access_token: "LANGLEBIG" });
       if (path === "me/accounts") return json({ data: [{ id: currentPage, name: "OKUN Systems", access_token: "SEITEN_TOKEN" }] });
       if (path.endsWith("/subscribed_apps")) return json({ success: true });
@@ -179,8 +186,72 @@ describe("Meta-Leads", () => {
     vi.unstubAllGlobals();
     delete process.env.META_APP_ID;
     delete process.env.META_APP_SECRET;
+    delete process.env.RESEND_API_KEY;
+    delete process.env.MAIL_FROM;
   });
   let currentPage = "";
+  let mails: { to: string | string[]; subject: string }[] = [];
+  const recipients = () => mails.flatMap((mail) => (Array.isArray(mail.to) ? mail.to : [mail.to])).map((to) => to.toLowerCase()).sort();
+
+  async function leadArrives(ctx: Parameters<typeof connectMetaPages>[0], notifyEmails?: string[]) {
+    currentPage = `PAGE${randomUUID().slice(0, 8)}`;
+    await connectMetaPages(ctx, { accessToken: "KURZLEBIGES_NUTZER_TOKEN_1234567890", pageIds: [currentPage] });
+    const page = await prisma.metaLeadPage.findUniqueOrThrow({ where: { pageId: currentPage } });
+    if (notifyEmails) await prisma.metaLeadPage.update({ where: { id: page.id }, data: { notifyEmails } });
+    const { recorded } = await recordMetaWebhook({
+      object: "page",
+      entry: [{ id: currentPage, changes: [{ field: "leadgen", value: { leadgen_id: `L-${randomUUID()}`, page_id: currentPage, form_id: "FORM1" } }] }],
+    });
+    await processMetaLeadEvent(recorded[0]);
+    await settlePushes();
+    await prisma.metaLeadPage.delete({ where: { pageId: currentPage } });
+  }
+
+  it("schickt die Lead-E-Mail an alle, die es in ihren Benutzer-Einstellungen wollen — zusätzlich zur Liste der Seite", async () => {
+    const { ctx } = await createTestOrganization();
+    const chef = await addMember(ctx, "MANAGER");
+    const vertrieb = await addMember(ctx, "SALES");
+    const ohne = await addMember(ctx, "SALES");
+    const chefMembership = await prisma.membership.findFirstOrThrow({ where: { userId: chef.user.id, organizationId: ctx.organizationId } });
+
+    // Die Administration stellt für den Chef ein: jede Lead-E-Mail, ohne Glocke.
+    await updateMemberNotificationSettings(ctx, chefMembership.id, {
+      events: [{ key: "META_LEAD_ALL", inApp: false, push: false, email: true }],
+    });
+    // Eine Vertriebsperson will nur die E-Mail zu eigenen Leads — sie ist hier nicht verantwortlich.
+    await updateMyNotificationSettings(vertrieb.ctx, { events: [{ key: "META_LEAD_OWN", inApp: true, push: false, email: true }] });
+    // Die verantwortliche Person (Owner) will die E-Mail zu eigenen Leads; sie steht auch in der Liste der Seite.
+    await updateMyNotificationSettings(ctx, { events: [{ key: "META_LEAD_OWN", inApp: true, push: true, email: true }] });
+
+    const overview = await getMetaOverview(ctx);
+    expect(overview.memberRecipients).toEqual([{ name: chef.user.name, email: chef.user.email }]);
+
+    await leadArrives(ctx, [ctx.email, "sammel@firma.test"]);
+    // Owner nur einmal, obwohl doppelt berechtigt; Vertrieb und „ohne“ nicht.
+    expect(recipients()).toEqual([chef.user.email, ctx.email, "sammel@firma.test"].map((address) => address.toLowerCase()).sort());
+    expect(recipients()).not.toContain(vertrieb.user.email.toLowerCase());
+    expect(recipients()).not.toContain(ohne.user.email.toLowerCase());
+    expect(mails[0].subject).toBe("Neuer Lead: Lea Muster");
+    // Keine Glocke für den Chef, er wollte nur E-Mail.
+    expect(await bell(ctx.organizationId, chef.user.id)).toBe(0);
+
+    // Ohne Liste an der Seite kommt die E-Mail trotzdem bei den Eingestellten an.
+    mails = [];
+    await leadArrives(ctx, []);
+    expect(recipients()).toEqual([chef.user.email, ctx.email].map((address) => address.toLowerCase()).sort());
+  });
+
+  it("speichert E-Mail nur, wo es eine gibt", async () => {
+    const { ctx } = await createTestOrganization();
+    const saved = await updateMyNotificationSettings(ctx, {
+      events: [
+        { key: "TASK_DUE", inApp: true, push: false, email: true },
+        { key: "META_LEAD_ALL", inApp: false, push: false, email: true },
+      ],
+    });
+    expect(saved.events.find((event) => event.key === "TASK_DUE")).toMatchObject({ email: false, emailAvailable: false });
+    expect(saved.events.find((event) => event.key === "META_LEAD_ALL")).toMatchObject({ email: true, emailAvailable: true });
+  });
 
   it("benachrichtigt die verantwortliche Person und alle, die jeden Meta-Lead sehen wollen", async () => {
     const { ctx, organization } = await createTestOrganization();

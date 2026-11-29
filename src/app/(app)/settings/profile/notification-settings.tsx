@@ -13,7 +13,7 @@ export function NotificationSettings({ initial }: { initial: NotificationSetting
   const [events, setEvents] = React.useState(initial);
   const [saving, setSaving] = React.useState(false);
 
-  async function save(next: { key: string; inApp: boolean; push: boolean }[]) {
+  async function save(next: { key: string; inApp: boolean; push: boolean; email: boolean }[]) {
     setSaving(true);
     try {
       const result = await api.put<{ events: NotificationSetting[] }>("/api/v1/notifications/settings", { events: next });
@@ -30,7 +30,7 @@ export function NotificationSettings({ initial }: { initial: NotificationSetting
     <Card id="benachrichtigungen">
       <CardHeader
         title="Benachrichtigungen"
-        description="Worüber du informiert wirst: in der Glocke oben im CRM und/oder als Push-Nachricht auf Handy oder Rechner."
+        description="Worüber du informiert wirst: in der Glocke oben im CRM, als Push-Nachricht auf Handy oder Rechner und bei Meta-Leads auch per E-Mail."
       />
       <CardBody className="space-y-6">
         <NotificationMatrix events={events} onSave={save} saving={saving} />

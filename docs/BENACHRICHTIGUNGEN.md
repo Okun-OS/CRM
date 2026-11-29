@@ -1,7 +1,8 @@
-# Benachrichtigungen: Glocke und Push
+# Benachrichtigungen: Glocke, Push und E-Mail
 
-Jede Person entscheidet je Ereignis, ob sie in der **Glocke** im CRM und/oder
-per **Push-Nachricht** auf Handy oder Rechner informiert wird.
+Jede Person entscheidet je Ereignis, ob sie in der **Glocke** im CRM, per
+**Push-Nachricht** auf Handy oder Rechner und — bei Meta-Leads — per
+**E-Mail** informiert wird.
 
 - **Selbst:** *Einstellungen → Profil & Sicherheit → Benachrichtigungen*.
 - **Für andere (Administration, Recht `users.manage`):** *Einstellungen →
@@ -10,26 +11,32 @@ per **Push-Nachricht** auf Handy oder Rechner informiert wird.
 
 ## Ereignisse
 
-| Ereignis | Glocke | Push | Hinweis |
-| --- | --- | --- | --- |
-| Neuer eigener Meta-Lead | an | an | Person ist als verantwortlich eingetragen |
-| Jeder neue Meta-Lead | aus | aus | auch Leads anderer; Recht `leads.read` |
-| Antwort aus der Akquise | an | an | Recht `outreach.replies` |
-| Aufgabe zugewiesen | an | an | |
-| Aufgabe fällig | an | aus | |
-| Zu einem Termin eingeladen | an | aus | |
-| Deal zugewiesen | an | aus | |
-| Vorschläge und Hinweise | an | aus | z. B. Mailwin, Workflows |
-| Import abgeschlossen | an | aus | |
-| Workflow fehlgeschlagen | an | aus | |
+| Ereignis | Glocke | Push | E-Mail | Hinweis |
+| --- | --- | --- | --- | --- |
+| Neuer eigener Meta-Lead | an | an | aus | Person ist als verantwortlich eingetragen |
+| Jeder neue Meta-Lead | aus | aus | aus | auch Leads anderer; Recht `leads.read` |
+| Antwort aus der Akquise | an | an | — | Recht `outreach.replies` |
+| Aufgabe zugewiesen | an | an | — | |
+| Aufgabe fällig | an | aus | — | |
+| Zu einem Termin eingeladen | an | aus | — | |
+| Deal zugewiesen | an | aus | — | |
+| Vorschläge und Hinweise | an | aus | — | z. B. Mailwin, Workflows |
+| Import abgeschlossen | an | aus | — | |
+| Workflow fehlgeschlagen | an | aus | — | |
 
 Die Spalten zeigen die Voreinstellung. Gespeichert wird nur, was jemand
 ändert (`NotificationPreference`); neue Ereignisse bekommen so für alle
 sinnvolle Werte. Katalog: `src/lib/notification-events.ts`. Ereignisse, die
 die Rolle nicht betreffen, werden nicht angeboten und nicht zugestellt.
 
-Die E-Mail bei neuen Meta-Leads ist davon getrennt und wird je Facebook-Seite
-eingestellt (*Integrationen → Meta Lead Ads*).
+**E-Mail bei Meta-Leads:** Die ausführliche Lead-Mail (Kontaktdaten,
+Antworten, Kampagne, Knopf zur Akte) geht an die Anmelde-Adresse aller, die
+„Neuer eigener Meta-Lead“ (und verantwortlich sind) oder „Jeder neue
+Meta-Lead“ per E-Mail eingestellt haben — **zusätzlich** zur Empfängerliste
+der Facebook-Seite (*Integrationen → Meta Lead Ads*, gedacht für Adressen
+außerhalb des Teams wie ein Sammelpostfach). Wer in beiden steht, bekommt sie
+einmal. Die Meta-Seite zeigt, wer sie per Benutzer-Einstellung bekommt.
+Für andere Ereignisse gibt es (noch) keine E-Mail.
 
 ## Push-Nachrichten
 
@@ -64,6 +71,6 @@ Technik:
 | --- | --- |
 | `src/lib/notification-events.ts` | Ereignisse, Gruppen, Voreinstellungen |
 | `src/server/services/notifications.ts` | `notify()` nach Einstellung, `notifyWatchers()` für „Jeder neue Meta-Lead“ |
-| `src/server/services/notification-preferences.ts` | Einstellungen lesen und speichern |
+| `src/server/services/notification-preferences.ts` | Einstellungen lesen und speichern, Lead-E-Mail-Empfänger (`metaLeadEmailRecipients`) |
 | `src/server/services/push-devices.ts` | Geräte an-/abmelden, Test-Push |
 | `src/server/integrations/web-push.ts` | VAPID-Schlüssel, Versand |

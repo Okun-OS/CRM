@@ -40,7 +40,7 @@ export async function notify(
     const event = input.event ?? eventForNotificationType(input.type);
     const channels = event
       ? await channelsFor(ctx.organizationId, input.userId, event)
-      : await activeMember(ctx.organizationId, input.userId).then((active) => ({ inApp: active, push: false }));
+      : await activeMember(ctx.organizationId, input.userId).then((active) => ({ inApp: active, push: false, email: false }));
 
     if (channels.inApp) {
       await prisma.notification.create({
@@ -93,7 +93,7 @@ export async function notifyWatchers(
 ): Promise<void> {
   try {
     const watchers = await watchersOf(ctx.organizationId, event);
-    for (const userId of watchers.filter((id) => !except.includes(id))) await notify(ctx, { ...input, userId, event });
+    for (const { userId } of watchers.filter((watcher) => !except.includes(watcher.userId))) await notify(ctx, { ...input, userId, event });
   } catch (error) {
     logError("notification.watchers_failed", error, { event });
   }

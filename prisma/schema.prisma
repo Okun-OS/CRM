@@ -1948,6 +1948,8 @@ model NotificationPreference {
   inApp          Boolean
   /// Als Push-Nachricht auf angemeldete Geräte.
   push           Boolean
+  /// Per E-Mail an die Anmelde-Adresse (bisher nur bei Meta-Leads).
+  email          Boolean      @default(false)
   updatedAt      DateTime     @updatedAt
 
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)

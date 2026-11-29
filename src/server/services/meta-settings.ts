@@ -25,6 +25,7 @@ import {
   unsubscribePage,
 } from "@/server/integrations/meta";
 import { Prisma } from "@/generated/prisma/client";
+import { watchersOf } from "./notification-preferences";
 import {
   completeMetaLead,
   META_POLL_INTERVAL_MS,
@@ -66,16 +67,19 @@ async function leadMailStatus(ctx: ActorContext): Promise<{ ready: boolean; reas
 
 export async function getMetaOverview(ctx: ActorContext) {
   assertPermission(ctx, "settings.manage");
-  const [pages, events, mail] = await Promise.all([
+  const [pages, events, mail, memberRecipients] = await Promise.all([
     prisma.metaLeadPage.findMany({ where: scope(ctx), orderBy: { createdAt: "asc" } }),
     prisma.metaLeadEvent.findMany({ where: scope(ctx), orderBy: { receivedAt: "desc" }, take: 25 }),
     leadMailStatus(ctx),
+    watchersOf(ctx.organizationId, "META_LEAD_ALL", "email"),
   ]);
   return {
     missingConfig: metaMissingConfig(),
     webhookUrl: metaWebhookUrl(),
     graphVersion: metaGraphVersion(),
     mail,
+    /** Bekommen jede Lead-E-Mail laut Benutzer-Einstellung („Jeder neue Meta-Lead“ per E-Mail). */
+    memberRecipients: memberRecipients.map((member) => ({ name: member.name, email: member.email })),
     pollIntervalMinutes: Math.round(META_POLL_INTERVAL_MS / 60_000),
     permissions: [...META_REQUIRED_PERMISSIONS, META_BUSINESS_PERMISSION],
     pages: pages.map((page) => ({

@@ -4,7 +4,8 @@ import type { Permission } from "@/lib/rbac";
  * Worüber das CRM benachrichtigt — und auf welchem Weg.
  *
  * Je Person und Arbeitsbereich lässt sich jedes Ereignis für die Glocke im
- * CRM und für Push-Nachrichten (Handy, Rechner) an- und abschalten. Ohne
+ * CRM, für Push-Nachrichten (Handy, Rechner) und — wo es eine gibt — für
+ * eine E-Mail an- und abschalten. Ohne
  * eigene Einstellung gelten die Voreinstellungen hier. Die Liste wird von
  * Server und Oberfläche gemeinsam genutzt.
  */
@@ -24,7 +25,7 @@ export const NOTIFICATION_EVENT_KEYS = [
 
 export type NotificationEventKey = (typeof NOTIFICATION_EVENT_KEYS)[number];
 
-export type NotificationChannels = { inApp: boolean; push: boolean };
+export type NotificationChannels = { inApp: boolean; push: boolean; email: boolean };
 
 export type NotificationEvent = {
   key: NotificationEventKey;
@@ -32,6 +33,11 @@ export type NotificationEvent = {
   label: string;
   description: string;
   defaults: NotificationChannels;
+  /**
+   * Gibt es für dieses Ereignis eine E-Mail? Bisher nur bei Meta-Leads (die
+   * ausführliche Lead-Mail mit Kontaktdaten und Antworten).
+   */
+  email?: boolean;
   /** Nur anbieten, wenn die Rolle der Person das erlaubt. */
   permission?: Permission;
 };
@@ -42,14 +48,16 @@ export const NOTIFICATION_EVENTS: NotificationEvent[] = [
     group: "Leads",
     label: "Neuer eigener Meta-Lead",
     description: "Formular-Einsendung aus Facebook oder Instagram, bei der man selbst als verantwortlich eingetragen ist.",
-    defaults: { inApp: true, push: true },
+    defaults: { inApp: true, push: true, email: false },
+    email: true,
   },
   {
     key: "META_LEAD_ALL",
     group: "Leads",
     label: "Jeder neue Meta-Lead",
     description: "Auch Leads, die anderen im Team gehören. Für alle, die eingehende Anfragen im Blick behalten.",
-    defaults: { inApp: false, push: false },
+    defaults: { inApp: false, push: false, email: false },
+    email: true,
     permission: "leads.read",
   },
   {
@@ -57,7 +65,7 @@ export const NOTIFICATION_EVENTS: NotificationEvent[] = [
     group: "Akquise",
     label: "Antwort aus der Akquise",
     description: "Ein Prospect hat geantwortet, und es braucht eine Entscheidung, wie es weitergeht.",
-    defaults: { inApp: true, push: true },
+    defaults: { inApp: true, push: true, email: false },
     permission: "outreach.replies",
   },
   {
@@ -65,49 +73,49 @@ export const NOTIFICATION_EVENTS: NotificationEvent[] = [
     group: "Aufgaben & Termine",
     label: "Aufgabe zugewiesen",
     description: "Jemand oder eine Automation hat eine Aufgabe übertragen.",
-    defaults: { inApp: true, push: true },
+    defaults: { inApp: true, push: true, email: false },
   },
   {
     key: "TASK_DUE",
     group: "Aufgaben & Termine",
     label: "Aufgabe fällig",
     description: "Eine eigene Aufgabe ist fällig oder überfällig.",
-    defaults: { inApp: true, push: false },
+    defaults: { inApp: true, push: false, email: false },
   },
   {
     key: "MEETING_UPCOMING",
     group: "Aufgaben & Termine",
     label: "Zu einem Termin eingeladen",
     description: "Als Teilnehmer zu einem Termin eingetragen.",
-    defaults: { inApp: true, push: false },
+    defaults: { inApp: true, push: false, email: false },
   },
   {
     key: "DEAL_ASSIGNED",
     group: "Vertrieb",
     label: "Deal zugewiesen",
     description: "Ein Deal wurde übertragen.",
-    defaults: { inApp: true, push: false },
+    defaults: { inApp: true, push: false, email: false },
   },
   {
     key: "MENTION",
     group: "Vertrieb",
     label: "Vorschläge und Hinweise",
     description: "Hinweise zu eigenen Deals und Kontakten, etwa von Mailwin oder aus Workflows.",
-    defaults: { inApp: true, push: false },
+    defaults: { inApp: true, push: false, email: false },
   },
   {
     key: "IMPORT_COMPLETED",
     group: "System",
     label: "Import abgeschlossen",
     description: "Ein selbst gestarteter Import ist fertig.",
-    defaults: { inApp: true, push: false },
+    defaults: { inApp: true, push: false, email: false },
   },
   {
     key: "WORKFLOW_FAILED",
     group: "System",
     label: "Workflow fehlgeschlagen",
     description: "Ein Workflow konnte nicht ausgeführt werden.",
-    defaults: { inApp: true, push: false },
+    defaults: { inApp: true, push: false, email: false },
   },
 ];
 

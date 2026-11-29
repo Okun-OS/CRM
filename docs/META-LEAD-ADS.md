@@ -31,9 +31,12 @@ und einem Knopf zur Akte.
 3. Hat dieselbe Person schon einen **offenen** Lead (gleiche E-Mail, letzte
    90 Tage), entsteht kein zweiter: Die neue Anfrage kommt als Notiz dazu,
    die E-Mail heißt dann „Erneute Anfrage“.
-4. Benachrichtigung im CRM (Glocke) an die verantwortliche Person und eine
-   E-Mail an die eingestellten Adressen, über Resend bzw. den Postausgang
-   des Betriebs (siehe OPERATIONS.md).
+4. Benachrichtigung (Glocke/Push) an die verantwortliche Person und alle mit
+   „Jeder neue Meta-Lead“, je nach ihren Benutzer-Einstellungen (siehe
+   [BENACHRICHTIGUNGEN.md](BENACHRICHTIGUNGEN.md)). Eine E-Mail an die
+   Adressen der Seite und an alle, die die Lead-E-Mail in ihren
+   Benutzer-Einstellungen eingeschaltet haben, über Resend bzw. den
+   Postausgang des Betriebs (siehe OPERATIONS.md).
 
 **Eigener Abgleich:** Zusätzlich fragt das CRM je Seite alle 5 Minuten selbst
 bei Meta nach neuen Einsendungen (`GET /{form-id}/leads` der aktiven

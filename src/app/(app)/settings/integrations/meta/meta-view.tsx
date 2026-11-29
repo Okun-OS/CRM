@@ -56,6 +56,7 @@ type Overview = {
   webhookUrl: string;
   graphVersion: string;
   mail: { ready: boolean; reason: string | null };
+  memberRecipients: { name: string; email: string }[];
   pollIntervalMinutes: number;
   permissions: string[];
   pages: Page[];
@@ -108,7 +109,13 @@ export function MetaView({ initial }: { initial: Overview }) {
               </p>
             ) : null}
             {overview.pages.map((page) => (
-              <PageSettings key={page.id} page={page} pollIntervalMinutes={overview.pollIntervalMinutes} onChanged={reload} />
+              <PageSettings
+                key={page.id}
+                page={page}
+                pollIntervalMinutes={overview.pollIntervalMinutes}
+                memberRecipients={overview.memberRecipients}
+                onChanged={reload}
+              />
             ))}
           </CardBody>
         </Card>
@@ -321,10 +328,12 @@ function ConnectCard({ overview, onConnected }: { overview: Overview; onConnecte
 function PageSettings({
   page,
   pollIntervalMinutes,
+  memberRecipients,
   onChanged,
 }: {
   page: Page;
   pollIntervalMinutes: number;
+  memberRecipients: { name: string; email: string }[];
   onChanged: () => Promise<void>;
 }) {
   const hydrated = useHydrated();
@@ -479,10 +488,16 @@ function PageSettings({
         <Field
           label="E-Mail bei neuem Lead an"
           htmlFor={`emails-${page.id}`}
-          hint="Mehrere Adressen mit Komma trennen. Leer lassen, wenn keine E-Mail gewünscht ist."
+          hint="Weitere Adressen, z. B. ein Sammelpostfach. Mehrere mit Komma trennen. Wer im Team eine E-Mail bekommt, lässt sich auch je Person unter Benutzer & Teams → Einstellungen festlegen."
         >
           <Input id={`emails-${page.id}`} value={emails} onChange={(event) => setEmails(event.target.value)} placeholder="vertrieb@firma.de" />
         </Field>
+        {memberRecipients.length > 0 ? (
+          <p className="text-2xs text-ink-600 sm:col-span-2">
+            <span className="font-medium">Außerdem per Benutzer-Einstellung:</span>{" "}
+            {memberRecipients.map((member) => member.name).join(", ")}
+          </p>
+        ) : null}
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button variant="primary" size="sm" loading={busy === "save"} onClick={() => void save()}>
