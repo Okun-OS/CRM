@@ -17,7 +17,7 @@ import { FormError } from "@/components/crm/forms/form-kit";
 import { api, ApiError } from "@/lib/api-client";
 import { ROLE_LABELS } from "@/lib/rbac";
 import { formatDate, formatRelative } from "@/lib/format";
-import { MemberSettingsDrawer } from "./member-settings";
+import { MemberSettingsDrawer, type MemberTab } from "./member-settings";
 
 type Member = {
   id: string;
@@ -39,6 +39,7 @@ export function UsersView({
   teams,
   invitations,
   canManage,
+  canAudit,
   assignableRoles,
   currentUserId,
 }: {
@@ -46,6 +47,7 @@ export function UsersView({
   teams: Team[];
   invitations: Invitation[];
   canManage: boolean;
+  canAudit: boolean;
   assignableRoles: Role[];
   currentUserId: string;
 }) {
@@ -56,6 +58,11 @@ export function UsersView({
   const [removing, setRemoving] = React.useState<Member | null>(null);
   const [creatingTeam, setCreatingTeam] = React.useState(false);
   const [editingId, setEditingId] = React.useState<string | null>(null);
+  const [tab, setTab] = React.useState<MemberTab>("settings");
+  function open(member: Member, nextTab: MemberTab) {
+    setTab(nextTab);
+    setEditingId(member.id);
+  }
   const editing = members.find((member) => member.id === editingId) ?? null;
 
   async function updateMember(member: Member, patch: Record<string, unknown>) {
@@ -186,9 +193,19 @@ export function UsersView({
                   )}
                 </Td>
                 <Td>
-                  <span className="text-xs text-ink-600">
+                  <span className="block text-xs text-ink-600">
                     {member.lastLoginAt ? formatRelative(member.lastLoginAt) : "Noch nie"}
                   </span>
+                  {canAudit ? (
+                    <button
+                      type="button"
+                      onClick={() => open(member, "activity")}
+                      className="text-2xs font-medium text-brand-600 hover:text-brand-700"
+                      aria-label={`Aktivitäten von ${member.name}`}
+                    >
+                      Aktivitäten ansehen
+                    </button>
+                  ) : null}
                 </Td>
                 {canManage ? (
                   <Td align="right">
@@ -197,7 +214,7 @@ export function UsersView({
                         size="sm"
                         variant="ghost"
                         icon={<Settings2 className="h-3.5 w-3.5" />}
-                        onClick={() => setEditingId(member.id)}
+                        onClick={() => open(member, "settings")}
                         aria-label={`Einstellungen von ${member.name}`}
                       >
                         Einstellungen
@@ -304,6 +321,10 @@ export function UsersView({
         teams={teams}
         assignableRoles={assignableRoles}
         isSelf={editing?.userId === currentUserId}
+        tab={tab}
+        onTabChange={setTab}
+        canManage={canManage}
+        canAudit={canAudit}
         onClose={() => setEditingId(null)}
         onUpdateMember={updateMember}
       />

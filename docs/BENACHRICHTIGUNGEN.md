@@ -74,3 +74,23 @@ Technik:
 | `src/server/services/notification-preferences.ts` | Einstellungen lesen und speichern, Lead-E-Mail-Empfänger (`metaLeadEmailRecipients`) |
 | `src/server/services/push-devices.ts` | Geräte an-/abmelden, Test-Push |
 | `src/server/integrations/web-push.ts` | VAPID-Schlüssel, Versand |
+
+## Aktivitäten je Person
+
+*Einstellungen → Benutzer & Teams → „Aktivitäten ansehen“* (Recht
+`audit.read`, also Manager und Administration) zeigt, was eine Person im CRM
+getan hat, neueste zuerst und nach Tagen gruppiert:
+
+- oben die Zahlen der letzten 30 Tage (Anmeldungen, angelegt, geändert,
+  gelöscht, Aufgaben erledigt, Anrufe, E-Mails);
+- darunter der Verlauf, wählbar heute, 7, 30, 90 Tage oder alles, mit
+  „Mehr laden“: angelegt/geändert/gelöscht mit Namen und Link zum
+  Datensatz (bei Änderungen die geänderten Felder), erledigte Aufgaben,
+  Anmeldungen, Einstellungen, erfasste Anrufe und gesendete E-Mails.
+
+Quellen: das Audit-Log (`actorId`) und erfasste Aktivitäten (`Activity` mit
+`actorId`, Herkunft „von Hand“). Notizen und Termine aus ihren eigenen Masken
+stehen schon im Audit-Log und zählen nicht doppelt. Was jemand nur
+angesehen hat, wird nicht protokolliert. Dienst:
+`src/server/services/member-activity.ts`, Schnittstelle
+`GET /api/v1/users/{membershipId}/activity`.

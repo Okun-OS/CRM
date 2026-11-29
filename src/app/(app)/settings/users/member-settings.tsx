@@ -11,6 +11,7 @@ import { Field, Select } from "@/components/ui/field";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/components/ui/toast";
 import { NotificationMatrix, type NotificationSetting } from "@/components/settings/notification-matrix";
+import { MemberActivity } from "./member-activity";
 
 type Member = {
   id: string;
@@ -27,16 +28,24 @@ type Settings = {
   devices: { id: string; label: string | null; createdAt: string; lastUsedAt: string | null }[];
 };
 
+export type MemberTab = "settings" | "activity";
+
 /**
- * Einstellungen eines Mitglieds: Zugang (Rolle, Team) und Benachrichtigungen
- * je Ereignis. Push-Geräte meldet jede Person selbst an — hier sieht man nur,
- * ob sie es schon getan hat.
+ * Ein Mitglied im Detail, in zwei Reitern:
+ * - Einstellungen: Zugang (Rolle, Team) und Benachrichtigungen je Ereignis.
+ *   Push-Geräte meldet jede Person selbst an — hier sieht man nur, ob sie es
+ *   schon getan hat.
+ * - Aktivitäten: was die Person im CRM getan hat (Recht `audit.read`).
  */
 export function MemberSettingsDrawer<M extends Member>({
   member,
   teams,
   assignableRoles,
   isSelf,
+  tab,
+  onTabChange,
+  canManage,
+  canAudit,
   onClose,
   onUpdateMember,
 }: {
@@ -44,6 +53,10 @@ export function MemberSettingsDrawer<M extends Member>({
   teams: { id: string; name: string }[];
   assignableRoles: Role[];
   isSelf: boolean;
+  tab: MemberTab;
+  onTabChange: (tab: MemberTab) => void;
+  canManage: boolean;
+  canAudit: boolean;
   onClose: () => void;
   onUpdateMember: (member: M, patch: Record<string, unknown>) => Promise<void>;
 }) {
@@ -51,16 +64,18 @@ export function MemberSettingsDrawer<M extends Member>({
   const [settings, setSettings] = React.useState<Settings | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
+  const shownTab: MemberTab = tab === "activity" && canAudit ? "activity" : canManage ? "settings" : "activity";
+  const memberId = member?.id;
 
   React.useEffect(() => {
     setSettings(null);
     setError(null);
-    if (!member) return;
+    if (!memberId || !canManage) return;
     api
-      .get<Settings>(`/api/v1/users/${member.id}/notifications`)
+      .get<Settings>(`/api/v1/users/${memberId}/notifications`)
       .then(setSettings)
       .catch((cause) => setError(cause instanceof ApiError ? cause.message : "Die Einstellungen konnten nicht geladen werden."));
-  }, [member]);
+  }, [memberId, canManage]);
 
   async function save(events: { key: string; inApp: boolean; push: boolean; email: boolean }[]) {
     if (!member) return;
@@ -77,7 +92,31 @@ export function MemberSettingsDrawer<M extends Member>({
 
   return (
     <Drawer open={Boolean(member)} onClose={onClose} title={member?.name ?? ""} description={member?.email} width="lg">
-      {member ? (
+      {member && canManage && canAudit ? (
+        <div role="tablist" aria-label="Ansicht" className="mb-4 inline-flex rounded-md border border-ink-200 p-0.5">
+          {(
+            [
+              ["settings", "Einstellungen"],
+              ["activity", "Aktivitäten"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={shownTab === key}
+              onClick={() => onTabChange(key)}
+              className={`rounded px-3 py-1 text-xs font-medium transition-colors ${
+                shownTab === key ? "bg-brand-500 text-white" : "text-ink-600 hover:bg-ink-50"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {member && shownTab === "activity" ? <MemberActivity membershipId={member.id} /> : null}
+      {member && shownTab === "settings" ? (
         <div className="space-y-6 text-sm">
           <section className="space-y-3">
             <p className="text-sm font-semibold text-ink-900">Zugang</p>

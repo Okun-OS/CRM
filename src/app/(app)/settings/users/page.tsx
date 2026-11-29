@@ -41,6 +41,7 @@ export default async function UsersSettingsPage() {
         teams={teams}
         invitations={invitations}
         canManage={canManage}
+        canAudit={can(actor, "audit.read")}
         assignableRoles={assignableRoles(actor.role)}
         currentUserId={actor.userId}
       />
