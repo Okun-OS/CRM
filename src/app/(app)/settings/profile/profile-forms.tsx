@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Field, Input, Select } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
+import { useHydrated } from "@/components/ui/use-hydrated";
 import { FormError } from "@/components/crm/forms/form-kit";
 import { api, ApiError } from "@/lib/api-client";
 import { formatDateTime, formatRelative } from "@/lib/format";
@@ -34,6 +35,9 @@ export function ProfileForms({
   const router = useRouter();
   const toast = useToast();
 
+  // Zeiten erst im Browser formatieren: Der Server rechnet in UTC, der Browser
+  // in der eigenen Zeitzone — sonst passt der Text beim Hydrieren nicht.
+  const hydrated = useHydrated();
   const [values, setValues] = React.useState(profile);
   const [savingProfile, setSavingProfile] = React.useState(false);
   const [profileError, setProfileError] = React.useState<string | null>(null);
@@ -201,7 +205,7 @@ export function ProfileForms({
                     {session.isCurrent ? <span className="ml-2 text-2xs text-brand-600">· aktuelle Sitzung</span> : null}
                   </p>
                   <p className="text-2xs text-ink-500">
-                    Zuletzt aktiv {formatRelative(session.lastSeenAt)} · angemeldet {formatDateTime(session.createdAt)}
+                    {hydrated ? `Zuletzt aktiv ${formatRelative(session.lastSeenAt)} · angemeldet ${formatDateTime(session.createdAt)}` : " "}
                     {session.ip ? ` · ${session.ip}` : ""}
                   </p>
                 </div>

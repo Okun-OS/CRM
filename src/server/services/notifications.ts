@@ -5,10 +5,23 @@ import type { ActorContext } from "@/lib/context";
 import { scope } from "@/lib/tenant";
 import { logError } from "@/lib/logger";
 import { paginate, paginationSchema, skipTake } from "@/lib/api/pagination";
+import { eventForNotificationType, type NotificationEventKey } from "@/lib/notification-events";
+import { channelsFor, watchersOf } from "./notification-preferences";
+
+/** Laufende Push-Zustellungen — damit Tests darauf warten können. */
+const pendingPushes = new Set<Promise<unknown>>();
+export async function settlePushes(): Promise<void> {
+  await Promise.allSettled([...pendingPushes]);
+}
 
 /**
- * In-app notifications. Delivery never blocks the triggering action; a failed
- * notification is logged rather than surfaced as a request error.
+ * Benachrichtigt eine Person — in der Glocke und/oder per Push, je nach ihren
+ * Einstellungen (`notification-preferences.ts`). Das auslösende Ereignis wird
+ * dabei nie aufgehalten: Push geht im Hintergrund raus, Fehler werden nur
+ * protokolliert.
+ *
+ * `event` überschreibt, welche Einstellung gilt (z. B. „Jeder neue
+ * Meta-Lead“); mehrere Ereignisse werden zusammengefasst.
  */
 export async function notify(
   ctx: ActorContext,
@@ -20,29 +33,69 @@ export async function notify(
     link?: string;
     entityType?: string;
     entityId?: string;
+    event?: NotificationEventKey | NotificationEventKey[];
   },
 ): Promise<void> {
   try {
-    const membership = await prisma.membership.findFirst({
-      where: { userId: input.userId, organizationId: ctx.organizationId, status: "ACTIVE" },
-      select: { id: true },
-    });
-    if (!membership) return;
+    const event = input.event ?? eventForNotificationType(input.type);
+    const channels = event
+      ? await channelsFor(ctx.organizationId, input.userId, event)
+      : await activeMember(ctx.organizationId, input.userId).then((active) => ({ inApp: active, push: false }));
 
-    await prisma.notification.create({
-      data: {
-        organizationId: ctx.organizationId,
-        userId: input.userId,
-        type: input.type,
-        title: input.title,
-        body: input.body,
-        link: input.link,
-        entityType: input.entityType,
-        entityId: input.entityId,
-      },
-    });
+    if (channels.inApp) {
+      await prisma.notification.create({
+        data: {
+          organizationId: ctx.organizationId,
+          userId: input.userId,
+          type: input.type,
+          title: input.title,
+          body: input.body,
+          link: input.link,
+          entityType: input.entityType,
+          entityId: input.entityId,
+        },
+      });
+    }
+
+    if (channels.push) {
+      const delivery = import("@/server/integrations/web-push")
+        .then(({ sendPushToUser }) =>
+          sendPushToUser(input.userId, {
+            title: input.title,
+            body: input.body,
+            url: input.link,
+            tag: input.entityId ? `${input.entityType ?? "crm"}-${input.entityId}` : undefined,
+          }),
+        )
+        .catch((error) => logError("notification.push_failed", error, { type: input.type }));
+      pendingPushes.add(delivery);
+      void delivery.finally(() => pendingPushes.delete(delivery));
+    }
   } catch (error) {
     logError("notification.create_failed", error, { type: input.type });
+  }
+}
+
+async function activeMember(organizationId: string, userId: string): Promise<boolean> {
+  const membership = await prisma.membership.findFirst({ where: { userId, organizationId, status: "ACTIVE" }, select: { id: true } });
+  return Boolean(membership);
+}
+
+/**
+ * Alle, die ein Ereignis ausdrücklich abonniert haben (z. B. „Jeder neue
+ * Meta-Lead“) — außer denen, die schon persönlich benachrichtigt wurden.
+ */
+export async function notifyWatchers(
+  ctx: ActorContext,
+  event: NotificationEventKey,
+  except: string[],
+  input: Omit<Parameters<typeof notify>[1], "userId" | "event">,
+): Promise<void> {
+  try {
+    const watchers = await watchersOf(ctx.organizationId, event);
+    for (const userId of watchers.filter((id) => !except.includes(id))) await notify(ctx, { ...input, userId, event });
+  } catch (error) {
+    logError("notification.watchers_failed", error, { event });
   }
 }
 

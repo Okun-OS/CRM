@@ -89,6 +89,7 @@ const ACTIONS: Record<string, string> = {
   "user.email_changed": "Anmelde-E-Mail geändert",
   "user.profile_updated": "Profil geändert",
   "user.membership_updated": "Rolle oder Team geändert",
+  "user.notifications_updated": "Benachrichtigungen eingestellt",
   "user.invitation_accepted": "Einladung angenommen",
   "user.invitation_revoked": "Einladung zurückgezogen",
   "organization.onboarding_completed": "Einrichtung abgeschlossen",

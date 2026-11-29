@@ -1,0 +1,69 @@
+# Benachrichtigungen: Glocke und Push
+
+Jede Person entscheidet je Ereignis, ob sie in der **Glocke** im CRM und/oder
+per **Push-Nachricht** auf Handy oder Rechner informiert wird.
+
+- **Selbst:** *Einstellungen → Profil & Sicherheit → Benachrichtigungen*.
+- **Für andere (Administration, Recht `users.manage`):** *Einstellungen →
+  Benutzer & Teams → Einstellungen* beim Mitglied. Dort auch Rolle und Team
+  sowie, ob die Person schon ein Gerät für Push angemeldet hat.
+
+## Ereignisse
+
+| Ereignis | Glocke | Push | Hinweis |
+| --- | --- | --- | --- |
+| Neuer eigener Meta-Lead | an | an | Person ist als verantwortlich eingetragen |
+| Jeder neue Meta-Lead | aus | aus | auch Leads anderer; Recht `leads.read` |
+| Antwort aus der Akquise | an | an | Recht `outreach.replies` |
+| Aufgabe zugewiesen | an | an | |
+| Aufgabe fällig | an | aus | |
+| Zu einem Termin eingeladen | an | aus | |
+| Deal zugewiesen | an | aus | |
+| Vorschläge und Hinweise | an | aus | z. B. Mailwin, Workflows |
+| Import abgeschlossen | an | aus | |
+| Workflow fehlgeschlagen | an | aus | |
+
+Die Spalten zeigen die Voreinstellung. Gespeichert wird nur, was jemand
+ändert (`NotificationPreference`); neue Ereignisse bekommen so für alle
+sinnvolle Werte. Katalog: `src/lib/notification-events.ts`. Ereignisse, die
+die Rolle nicht betreffen, werden nicht angeboten und nicht zugestellt.
+
+Die E-Mail bei neuen Meta-Leads ist davon getrennt und wird je Facebook-Seite
+eingestellt (*Integrationen → Meta Lead Ads*).
+
+## Push-Nachrichten
+
+Web Push mit VAPID, ohne Fremddienst:
+
+1. Die Person öffnet *Profil & Sicherheit → Benachrichtigungen* und tippt
+   **„Push auf diesem Gerät aktivieren“**. Der Browser fragt um Erlaubnis.
+   Das geht nur selbst, auf jedem Gerät einmal; eine Administratorin kann
+   festlegen, *worüber* jemand Push bekommt, aber kein Gerät für andere
+   anmelden.
+2. **iPhone/iPad:** Push gibt es nur für Web-Apps auf dem Home-Bildschirm
+   (ab iOS 16.4): in Safari *Teilen → Zum Home-Bildschirm*, das CRM von dort
+   öffnen, anmelden, Push aktivieren. Das CRM bringt dafür ein Web-App-Manifest
+   mit (`public/manifest.webmanifest`).
+3. **„Test-Push senden“** prüft die Zustellung.
+
+Technik:
+
+- `public/sw.js` zeigt die Nachricht und öffnet beim Antippen die passende
+  Seite. Kein Offline-Cache.
+- Die VAPID-Schlüssel erzeugt der Server beim ersten Bedarf selbst
+  (`PlatformSecret`, verschlüsselt mit `ENCRYPTION_KEY`). Feste Schlüssel
+  über `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`. Ändern sich die Schlüssel,
+  müssen alle Geräte Push neu aktivieren.
+- Angenommen werden nur Adressen der Push-Dienste der Browser-Hersteller
+  (Google, Apple, Mozilla, Microsoft) — der Server schickt dorthin Anfragen,
+  beliebige Adressen wären ein Einfallstor.
+- Meldet der Push-Dienst ein Gerät als abgemeldet (404/410), wird es entfernt.
+- Push geht im Hintergrund raus; das auslösende Ereignis wartet nie darauf.
+
+| Datei | Inhalt |
+| --- | --- |
+| `src/lib/notification-events.ts` | Ereignisse, Gruppen, Voreinstellungen |
+| `src/server/services/notifications.ts` | `notify()` nach Einstellung, `notifyWatchers()` für „Jeder neue Meta-Lead“ |
+| `src/server/services/notification-preferences.ts` | Einstellungen lesen und speichern |
+| `src/server/services/push-devices.ts` | Geräte an-/abmelden, Test-Push |
+| `src/server/integrations/web-push.ts` | VAPID-Schlüssel, Versand |

@@ -31,6 +31,7 @@ Vorlage: `.env.example`.
 | `TRUST_PROXY` | nein | `1` nur hinter einem vertrauenswürdigen Proxy: erst dann wird `X-Forwarded-For` ausgewertet |
 | `RESEND_API_KEY`, `MAIL_FROM`, `MAIL_FROM_NAME` | nein | Versand von Einladungen über Resend — siehe „Betreiberzugang und Postausgang“ |
 | `META_APP_ID`, `META_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN` | nein | Meta Lead Ads: Leads aus Facebook-/Instagram-Formularen — siehe [docs/META-LEAD-ADS.md](META-LEAD-ADS.md) |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | nein | Push-Nachrichten. Ohne Angabe erzeugt der Server die Schlüssel selbst und legt sie verschlüsselt ab — siehe [docs/BENACHRICHTIGUNGEN.md](BENACHRICHTIGUNGEN.md) |
 | `NODE_ENV` | ja | `production` im Betrieb (aktiviert HSTS und strengere CSP) |
 
 Schlüssel erzeugen:

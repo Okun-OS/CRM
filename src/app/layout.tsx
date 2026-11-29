@@ -32,6 +32,9 @@ export const metadata: Metadata = {
   },
   description: `${BRAND.productName} verbindet Menschen, Prozesse und Chancen in einer Plattform. ${BRAND.poweredBy}.`,
   applicationName: BRAND.productName,
+  // Als App auf dem Handy installierbar — auf dem iPhone die Voraussetzung für Push.
+  manifest: "/manifest.webmanifest",
+  appleWebApp: { capable: true, title: BRAND.productName, statusBarStyle: "black-translucent" },
   icons: {
     icon: [
       { url: BRAND.assets.iconSmall, sizes: "32x32", type: "image/png" },

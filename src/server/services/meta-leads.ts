@@ -10,7 +10,7 @@ import { emailField } from "@/lib/schemas/crm";
 import { contextForApiKey } from "./api-keys";
 import { createLead, updateLead } from "./leads";
 import { createNote } from "./notes";
-import { notify } from "./notifications";
+import { notify, notifyWatchers } from "./notifications";
 import {
   fetchMetaFormLeads,
   fetchMetaFormName,
@@ -529,15 +529,18 @@ async function importEvent(event: {
   const name = displayName(mapped);
   let mail: { sent: boolean; reason?: string } = { sent: false, reason: "Import: keine Einzel-E-Mail." };
   if (!imported) {
-    await notify(ctx, {
-      userId: owner,
-      type: "LEAD_RECEIVED",
+    const leadNotice = {
+      type: "LEAD_RECEIVED" as const,
       title: existing ? `Erneute Anfrage: ${name}` : `Neuer Lead: ${name}`,
       body: origin[0].value,
       link: `/leads/${leadId}`,
       entityType: "Lead",
       entityId: leadId,
-    });
+    };
+    // Die verantwortliche Person (eigene Leads oder „alle Meta-Leads“) …
+    await notify(ctx, { ...leadNotice, userId: owner, event: ["META_LEAD_OWN", "META_LEAD_ALL"] });
+    // … und alle, die jeden neuen Meta-Lead sehen wollen.
+    await notifyWatchers(ctx, "META_LEAD_ALL", [owner], leadNotice);
     mail = await sendLeadNotification(ctx, page.notifyEmails, {
       leadName: name,
       leadUrl: leadUrl(leadId),

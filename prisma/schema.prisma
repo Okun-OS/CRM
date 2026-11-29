@@ -489,6 +489,7 @@ model Organization {
   integrationSettings   IntegrationSetting[]
   metaLeadPages         MetaLeadPage[]
   metaLeadEvents        MetaLeadEvent[]
+  notificationPreferences NotificationPreference[]
   activeCrmSetting      ActiveCrmSetting?
   activeCrmRules        ActiveCrmRuleSetting[]
 
@@ -530,6 +531,8 @@ model User {
 
   memberships       Membership[]
   sessions          Session[]
+  notificationPreferences NotificationPreference[]
+  pushSubscriptions PushSubscription[]
   platformAuditLogs PlatformAuditLog[] @relation("PlatformAuditActor")
   ownedContacts     Contact[]      @relation("ContactOwner")
   createdContacts   Contact[]      @relation("ContactCreator")
@@ -1930,6 +1933,54 @@ model Notification {
   user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([organizationId, userId, readAt, createdAt])
+}
+
+/// Welche Benachrichtigungen eine Person in einem Arbeitsbereich bekommt —
+/// je Ereignis und Kanal. Fehlt eine Zeile, gilt die Voreinstellung aus
+/// `src/lib/notification-events.ts`.
+model NotificationPreference {
+  id             String       @id @default(cuid())
+  organizationId String
+  userId         String
+  /// Ereignis-Schlüssel, z. B. META_LEAD_OWN, META_LEAD_ALL, TASK_ASSIGNED.
+  event          String
+  /// In der Glocke im CRM.
+  inApp          Boolean
+  /// Als Push-Nachricht auf angemeldete Geräte.
+  push           Boolean
+  updatedAt      DateTime     @updatedAt
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId, event])
+  @@index([organizationId, event])
+}
+
+/// Ein Gerät (Browser, Handy), auf dem eine Person Push-Nachrichten erlaubt hat.
+model PushSubscription {
+  id         String    @id @default(cuid())
+  userId     String
+  /// Adresse beim Push-Dienst des Browsers (Apple, Google, Mozilla …).
+  endpoint   String    @unique
+  p256dh     String
+  auth       String
+  /// Lesbare Gerätebezeichnung, z. B. „iPhone · Safari“.
+  label      String?
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// Schlüssel, die der Server selbst erzeugt und dauerhaft braucht (z. B. die
+/// VAPID-Schlüssel für Push). Werte verschlüsselt mit ENCRYPTION_KEY.
+model PlatformSecret {
+  key       String   @id
+  value     String
+  createdAt DateTime @default(now())
 }
 
 model AuditLog {

@@ -1,0 +1,122 @@
+import type { Permission } from "@/lib/rbac";
+
+/**
+ * Worüber das CRM benachrichtigt — und auf welchem Weg.
+ *
+ * Je Person und Arbeitsbereich lässt sich jedes Ereignis für die Glocke im
+ * CRM und für Push-Nachrichten (Handy, Rechner) an- und abschalten. Ohne
+ * eigene Einstellung gelten die Voreinstellungen hier. Die Liste wird von
+ * Server und Oberfläche gemeinsam genutzt.
+ */
+
+export const NOTIFICATION_EVENT_KEYS = [
+  "META_LEAD_OWN",
+  "META_LEAD_ALL",
+  "REPLY_RECEIVED",
+  "TASK_ASSIGNED",
+  "TASK_DUE",
+  "MEETING_UPCOMING",
+  "DEAL_ASSIGNED",
+  "MENTION",
+  "IMPORT_COMPLETED",
+  "WORKFLOW_FAILED",
+] as const;
+
+export type NotificationEventKey = (typeof NOTIFICATION_EVENT_KEYS)[number];
+
+export type NotificationChannels = { inApp: boolean; push: boolean };
+
+export type NotificationEvent = {
+  key: NotificationEventKey;
+  group: string;
+  label: string;
+  description: string;
+  defaults: NotificationChannels;
+  /** Nur anbieten, wenn die Rolle der Person das erlaubt. */
+  permission?: Permission;
+};
+
+export const NOTIFICATION_EVENTS: NotificationEvent[] = [
+  {
+    key: "META_LEAD_OWN",
+    group: "Leads",
+    label: "Neuer eigener Meta-Lead",
+    description: "Formular-Einsendung aus Facebook oder Instagram, bei der man selbst als verantwortlich eingetragen ist.",
+    defaults: { inApp: true, push: true },
+  },
+  {
+    key: "META_LEAD_ALL",
+    group: "Leads",
+    label: "Jeder neue Meta-Lead",
+    description: "Auch Leads, die anderen im Team gehören. Für alle, die eingehende Anfragen im Blick behalten.",
+    defaults: { inApp: false, push: false },
+    permission: "leads.read",
+  },
+  {
+    key: "REPLY_RECEIVED",
+    group: "Akquise",
+    label: "Antwort aus der Akquise",
+    description: "Ein Prospect hat geantwortet, und es braucht eine Entscheidung, wie es weitergeht.",
+    defaults: { inApp: true, push: true },
+    permission: "outreach.replies",
+  },
+  {
+    key: "TASK_ASSIGNED",
+    group: "Aufgaben & Termine",
+    label: "Aufgabe zugewiesen",
+    description: "Jemand oder eine Automation hat eine Aufgabe übertragen.",
+    defaults: { inApp: true, push: true },
+  },
+  {
+    key: "TASK_DUE",
+    group: "Aufgaben & Termine",
+    label: "Aufgabe fällig",
+    description: "Eine eigene Aufgabe ist fällig oder überfällig.",
+    defaults: { inApp: true, push: false },
+  },
+  {
+    key: "MEETING_UPCOMING",
+    group: "Aufgaben & Termine",
+    label: "Zu einem Termin eingeladen",
+    description: "Als Teilnehmer zu einem Termin eingetragen.",
+    defaults: { inApp: true, push: false },
+  },
+  {
+    key: "DEAL_ASSIGNED",
+    group: "Vertrieb",
+    label: "Deal zugewiesen",
+    description: "Ein Deal wurde übertragen.",
+    defaults: { inApp: true, push: false },
+  },
+  {
+    key: "MENTION",
+    group: "Vertrieb",
+    label: "Vorschläge und Hinweise",
+    description: "Hinweise zu eigenen Deals und Kontakten, etwa von Mailwin oder aus Workflows.",
+    defaults: { inApp: true, push: false },
+  },
+  {
+    key: "IMPORT_COMPLETED",
+    group: "System",
+    label: "Import abgeschlossen",
+    description: "Ein selbst gestarteter Import ist fertig.",
+    defaults: { inApp: true, push: false },
+  },
+  {
+    key: "WORKFLOW_FAILED",
+    group: "System",
+    label: "Workflow fehlgeschlagen",
+    description: "Ein Workflow konnte nicht ausgeführt werden.",
+    defaults: { inApp: true, push: false },
+  },
+];
+
+export function notificationEvent(key: string): NotificationEvent | undefined {
+  return NOTIFICATION_EVENTS.find((event) => event.key === key);
+}
+
+/** Die gespeicherte Benachrichtigungsart (NotificationType) → einstellbares Ereignis. */
+export function eventForNotificationType(type: string): NotificationEventKey | null {
+  if (type === "LEAD_RECEIVED") return "META_LEAD_OWN";
+  return (NOTIFICATION_EVENT_KEYS as readonly string[]).includes(type) ? (type as NotificationEventKey) : null;
+}

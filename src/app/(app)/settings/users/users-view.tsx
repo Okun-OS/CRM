@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Copy, Plus, Trash2, UserPlus } from "lucide-react";
+import { Copy, Plus, Settings2, Trash2, UserPlus } from "lucide-react";
 import type { Role } from "@/generated/prisma/enums";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
@@ -17,6 +17,7 @@ import { FormError } from "@/components/crm/forms/form-kit";
 import { api, ApiError } from "@/lib/api-client";
 import { ROLE_LABELS } from "@/lib/rbac";
 import { formatDate, formatRelative } from "@/lib/format";
+import { MemberSettingsDrawer } from "./member-settings";
 
 type Member = {
   id: string;
@@ -54,6 +55,8 @@ export function UsersView({
   const [inviteLink, setInviteLink] = React.useState<InviteResult | null>(null);
   const [removing, setRemoving] = React.useState<Member | null>(null);
   const [creatingTeam, setCreatingTeam] = React.useState(false);
+  const [editingId, setEditingId] = React.useState<string | null>(null);
+  const editing = members.find((member) => member.id === editingId) ?? null;
 
   async function updateMember(member: Member, patch: Record<string, unknown>) {
     try {
@@ -189,22 +192,33 @@ export function UsersView({
                 </Td>
                 {canManage ? (
                   <Td align="right">
-                    {member.userId !== currentUserId ? (
-                      <span className="flex items-center justify-end gap-1">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => updateMember(member, { status: member.status === "SUSPENDED" ? "ACTIVE" : "SUSPENDED" })}
-                        >
-                          {member.status === "SUSPENDED" ? "Entsperren" : "Sperren"}
-                        </Button>
-                        <Button variant="ghost" size="icon" onClick={() => setRemoving(member)} aria-label="Entfernen">
-                          <Trash2 className="h-3.5 w-3.5 text-ink-400" />
-                        </Button>
-                      </span>
-                    ) : (
-                      <span className="text-2xs text-ink-400">Das bist du</span>
-                    )}
+                    <span className="flex items-center justify-end gap-1">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon={<Settings2 className="h-3.5 w-3.5" />}
+                        onClick={() => setEditingId(member.id)}
+                        aria-label={`Einstellungen von ${member.name}`}
+                      >
+                        Einstellungen
+                      </Button>
+                      {member.userId !== currentUserId ? (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => updateMember(member, { status: member.status === "SUSPENDED" ? "ACTIVE" : "SUSPENDED" })}
+                          >
+                            {member.status === "SUSPENDED" ? "Entsperren" : "Sperren"}
+                          </Button>
+                          <Button variant="ghost" size="icon" onClick={() => setRemoving(member)} aria-label="Entfernen">
+                            <Trash2 className="h-3.5 w-3.5 text-ink-400" />
+                          </Button>
+                        </>
+                      ) : (
+                        <span className="px-2 text-2xs text-ink-400">Das bist du</span>
+                      )}
+                    </span>
                   </Td>
                 ) : null}
               </Tr>
@@ -283,6 +297,15 @@ export function UsersView({
           setInviteLink(result);
           router.refresh();
         }}
+      />
+
+      <MemberSettingsDrawer
+        member={editing}
+        teams={teams}
+        assignableRoles={assignableRoles}
+        isSelf={editing?.userId === currentUserId}
+        onClose={() => setEditingId(null)}
+        onUpdateMember={updateMember}
       />
 
       <Modal
