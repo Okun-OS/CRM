@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { getActor } from "@/lib/auth/session";
 import { can } from "@/lib/context";
 import Link from "next/link";
-import { ChevronRight, Mail, Megaphone } from "lucide-react";
+import { CalendarDays, ChevronRight, Mail, Megaphone } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { listConnections } from "@/server/services/integrations";
 import { listMailwinKeys } from "@/server/mailwin/settings";
@@ -49,6 +49,12 @@ export default async function IntegrationsPage() {
         pages={await prisma.metaLeadPage.findMany({
           where: { organizationId: actor.organizationId },
           select: { pageName: true, isActive: true, lastLeadAt: true, lastError: true },
+        })}
+      />
+      <SetterCalendarCard
+        connections={await prisma.calendarConnection.findMany({
+          where: { organizationId: actor.organizationId, status: { not: "DISCONNECTED" } },
+          select: { provider: true, status: true, accountLabel: true },
         })}
       />
       <IntegrationsView initial={await listConnections(actor)} />
@@ -126,6 +132,49 @@ function MetaCard({ pages }: { pages: { pageName: string; isActive: boolean; las
               Leads aus Facebook- und Instagram-Formularen automatisch ins CRM, mit E-Mail bei jedem neuen Lead.
             </span>
             {lastLead ? <span className="mt-1 block text-2xs text-ink-500">Letzter Lead: {formatDateTime(lastLead)}</span> : null}
+          </span>
+          <ChevronRight className="h-4 w-4 shrink-0 text-ink-400" />
+        </Link>
+      </CardBody>
+    </Card>
+  );
+}
+
+/** WhatsApp-Setter: Kalender, in den Termine gebucht werden. */
+function SetterCalendarCard({
+  connections,
+}: {
+  connections: { provider: "GOOGLE" | "MICROSOFT" | "SANDBOX"; status: string; accountLabel: string | null }[];
+}) {
+  const failing = connections.some((connection) => connection.status === "ERROR");
+  const onlySandbox = connections.length > 0 && connections.every((connection) => connection.provider === "SANDBOX");
+
+  return (
+    <Card>
+      <CardHeader title="WhatsApp-Setter" />
+      <CardBody className="p-0">
+        <Link href="/settings/integrations/calendar" className="flex flex-wrap items-center gap-4 px-4 py-4 transition-colors hover:bg-ink-50">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
+            <CalendarDays className="h-4 w-4" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-medium text-ink-900">Kalender für Terminbuchungen</span>
+              {connections.length === 0 ? (
+                <Badge tone="neutral">Nicht verbunden</Badge>
+              ) : failing ? (
+                <Badge tone="danger" dot>Fehler</Badge>
+              ) : onlySandbox ? (
+                <Badge tone="warning" dot>Testkalender – kein echter Termin</Badge>
+              ) : (
+                <Badge tone="success" dot>
+                  {connections.map((connection) => connection.accountLabel ?? "Verbunden").join(", ")}
+                </Badge>
+              )}
+            </span>
+            <span className="mt-1 block text-xs text-ink-600">
+              Google Kalender oder Outlook / Microsoft 365, in den der WhatsApp-Setter Termine mit Leads bucht.
+            </span>
           </span>
           <ChevronRight className="h-4 w-4 shrink-0 text-ink-400" />
         </Link>

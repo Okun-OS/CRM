@@ -22,6 +22,9 @@ export type CalendarEventInput = {
   idempotencyKey: string;
 };
 
+/** Ein Kalender, in den das verbundene Konto schreiben darf. */
+export type WritableCalendar = { id: string; name: string; primary: boolean };
+
 export interface CalendarProvider {
   freeBusy(ctx: CalendarContext, range: { from: string; to: string }): Promise<{ start: string; end: string }[]>;
   createEvent(ctx: CalendarContext, input: CalendarEventInput): Promise<{ externalEventId: string }>;
