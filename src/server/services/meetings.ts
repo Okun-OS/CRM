@@ -259,6 +259,12 @@ export async function updateMeeting(ctx: ActorContext, id: string, input: z.inpu
     });
   }
 
+  // WhatsApp-Setter: „nicht erschienen“ löst ggf. das No-Show-Nachfassen aus.
+  if (data.status === "NO_SHOW" && existing.status !== "NO_SHOW" && meeting.bookedBy === "setter") {
+    const { onMeetingNoShow } = await import("@/server/setter/booking");
+    await onMeetingNoShow(meeting.id).catch(() => undefined);
+  }
+
   if (data.status && data.status !== existing.status && meeting.dealId) {
     const type = data.status === "COMPLETED" ? "MEETING_COMPLETED" : data.status === "CANCELLED" ? "MEETING_CANCELLED" : null;
     if (type) {

@@ -249,7 +249,7 @@ export const meetingUpdateSchema = z.object({
   endAt: dateValue.optional(),
   location: optionalString(200),
   meetingUrl: optionalUrl,
-  status: z.enum(["SCHEDULED", "COMPLETED", "CANCELLED"]).optional(),
+  status: z.enum(["SCHEDULED", "COMPLETED", "CANCELLED", "NO_SHOW"]).optional(),
   ownerId: optionalString(30),
   contactId: optionalString(30),
   companyId: optionalString(30),

@@ -34,7 +34,19 @@ export async function emitDomainEvent(ctx: ActorContext, event: DomainEvent): Pr
     runWorkflows(ctx, event, depth),
     dispatchWebhooks(ctx, event),
     feedEngine(ctx, event),
+    feedSetter(ctx, event),
   ]);
+}
+
+/** WhatsApp-Setter: neue Leads anschreiben, No-Shows nachfassen. Ein Fehler hier bricht nichts ab. */
+async function feedSetter(ctx: ActorContext, event: DomainEvent) {
+  if (event.name !== "lead.created") return;
+  try {
+    const { onLeadCreated } = await import("@/server/setter/engine");
+    await onLeadCreated(ctx.organizationId, event.entityId);
+  } catch (error) {
+    logError("setter.lead_hook_failed", error, { leadId: event.entityId });
+  }
 }
 
 async function runWorkflows(ctx: ActorContext, event: DomainEvent, depth: number) {

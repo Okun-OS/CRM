@@ -5,6 +5,9 @@ import { processDueWebhookDeliveries } from "./webhooks";
 import { purgeExpiredIdempotencyRecords } from "@/server/mailwin/idempotency";
 import { announceDueNextActions } from "@/server/mailwin/webhooks";
 import { pollDueMetaPages, processDueMetaLeads } from "./meta-leads";
+import { runDueJobs } from "@/server/jobs/queue";
+import { registerSetterJobs } from "@/server/setter/jobs";
+import { maintenanceJob as setterMaintenance } from "@/server/setter/engine";
 
 /**
  * Hintergrundarbeit im Serverprozess.
@@ -23,6 +26,7 @@ import { pollDueMetaPages, processDueMetaLeads } from "./meta-leads";
 const DELIVERY_INTERVAL_MS = 15_000;
 const DUE_INTERVAL_MS = 60_000;
 const MAINTENANCE_INTERVAL_MS = 60 * 60_000;
+const SETTER_MAINTENANCE_MS = 5 * 60_000;
 /** Aufrufprotokolle der Integrationen werden 30 Tage aufbewahrt. */
 export const REQUEST_LOG_RETENTION_MS = 30 * 24 * 60 * 60_000;
 
@@ -31,6 +35,7 @@ const state = globalThis as unknown as { okunWebhookWorker?: boolean };
 export function startWebhookWorker(): void {
   if (state.okunWebhookWorker) return;
   state.okunWebhookWorker = true;
+  registerSetterJobs();
 
   let delivering = false;
   const deliver = async () => {
@@ -40,6 +45,12 @@ export function startWebhookWorker(): void {
       await processDueWebhookDeliveries(100);
     } catch (error) {
       logError("webhook_worker.delivery_failed", error);
+    }
+    try {
+      // Job-Warteschlange (WhatsApp-Setter: Versand, Antworten, Follow-ups …).
+      await runDueJobs(50);
+    } catch (error) {
+      logError("webhook_worker.jobs_failed", error);
     }
     try {
       // Eigener Abgleich mit Meta (je Seite alle 5 Minuten), falls Webhooks ausbleiben.
@@ -74,6 +85,8 @@ export function startWebhookWorker(): void {
   setInterval(() => void deliver(), DELIVERY_INTERVAL_MS).unref();
   setInterval(() => void announce(), DUE_INTERVAL_MS).unref();
   setInterval(() => void runMaintenance().catch((error) => logError("webhook_worker.maintenance_failed", error)), MAINTENANCE_INTERVAL_MS).unref();
+  // WhatsApp-Setter: hängende Sendungen alle 5 Minuten aufräumen (nie nachsenden).
+  setInterval(() => void setterMaintenance().catch((error) => logError("webhook_worker.setter_maintenance_failed", error)), SETTER_MAINTENANCE_MS).unref();
   logInfo("webhook_worker.started", { intervalMs: DELIVERY_INTERVAL_MS });
 }
 
