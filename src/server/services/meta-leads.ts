@@ -265,6 +265,10 @@ export type MappedMetaLead = {
   companyName: string | null;
   jobTitle: string | null;
   answers: { label: string; value: string }[];
+  /** Alle Antworten mit Schlüssel — der WhatsApp-Setter fragt Bekanntes nicht erneut. */
+  keyed: { key: string; label: string; value: string }[];
+  /** Ausdrückliche WhatsApp-Einwilligung im Formular (Feld oder Einwilligungs-Kästchen). */
+  whatsappConsent: string | null;
 };
 
 const MAX_LENGTH = { firstName: 80, lastName: 80, phone: 40, companyName: 160, jobTitle: 120 } as const;
@@ -275,6 +279,19 @@ function humanizeQuestion(key: string): string {
 }
 
 /** Ordnet `field_data` den Lead-Feldern zu; unbekannte Fragen werden zu Antworten. */
+/** Zustimmende Antworten auf eine Einwilligungsfrage. */
+const CONSENT_YES = /^(ja|yes|y|true|1|ok|okay|einverstanden|zustimmen|ich stimme zu|gerne|ja,? gerne|ja,? bitte)\b/i;
+
+/** Einwilligungs-Kästchen des Formulars, deren Schlüssel nach WhatsApp klingt und die angehakt sind. */
+export function whatsappDisclaimerConsent(responses: MetaLead["custom_disclaimer_responses"]): string | null {
+  for (const response of responses ?? []) {
+    const key = normaliseMetaKey(response.checkbox_key ?? "");
+    const checked = response.is_checked === true || response.is_checked === "1" || response.is_checked === "true";
+    if (checked && /whatsapp/.test(key)) return `Einwilligungs-Kästchen „${response.checkbox_key}“ angehakt`;
+  }
+  return null;
+}
+
 export function mapMetaFields(fieldData: MetaLead["field_data"]): MappedMetaLead {
   const result: MappedMetaLead = {
     firstName: null,
@@ -284,6 +301,8 @@ export function mapMetaFields(fieldData: MetaLead["field_data"]): MappedMetaLead
     companyName: null,
     jobTitle: null,
     answers: [],
+    keyed: [],
+    whatsappConsent: null,
   };
   let fullName: string | null = null;
 
@@ -292,6 +311,13 @@ export function mapMetaFields(fieldData: MetaLead["field_data"]): MappedMetaLead
     const value = items.join(", ");
     if (!value) continue;
     const answer = { label: ANSWER_LABELS[field.name] ?? humanizeQuestion(field.name), value: items.map(readableOption).join(", ") };
+    const key = normaliseMetaKey(field.name).slice(0, 40);
+    if (key) result.keyed.push({ key, label: answer.label, value: answer.value.slice(0, 300) });
+    if (/whatsapp/.test(key) && !looksLikePhone(value)) {
+      if (CONSENT_YES.test(value.trim())) result.whatsappConsent = `${answer.label}: ${answer.value}`.slice(0, 300);
+      result.answers.push(answer);
+      continue;
+    }
     const target = fieldFor(field.name, value);
     if (target === "fullName" && !fullName) fullName = value.slice(0, 160);
     else if (target === "email") {
@@ -400,6 +426,28 @@ export async function completeMetaLead(
   if (Object.keys(update).length === 0) return false;
   await updateLead(await systemContext(organizationId, userId), leadId, update);
   return true;
+}
+
+/**
+ * Antworten mit Schlüssel und WhatsApp-Einwilligung am Lead ablegen. Bestehende
+ * Antworten bleiben, gleiche Schlüssel werden aktualisiert; eine schon erfasste
+ * Einwilligung wird nicht überschrieben.
+ */
+async function storeSetterData(leadId: string, keyed: MappedMetaLead["keyed"], consent: string | null, source: string): Promise<void> {
+  if (!keyed.length && !consent) return;
+  const lead = await prisma.lead.findUnique({ where: { id: leadId }, select: { answers: true, whatsappConsentAt: true } });
+  if (!lead) return;
+  const previous = Array.isArray(lead.answers) ? (lead.answers as { key?: string }[]).filter((entry) => entry && typeof entry.key === "string") : [];
+  const merged = [...previous.filter((entry) => !keyed.some((row) => row.key === entry.key)), ...keyed].slice(-60);
+  await prisma.lead.update({
+    where: { id: leadId },
+    data: {
+      answers: merged as Prisma.InputJsonValue,
+      ...(consent && !lead.whatsappConsentAt
+        ? { whatsappConsentAt: new Date(), whatsappConsentText: consent.slice(0, 500), whatsappConsentSource: `meta_form: ${source}`.slice(0, 200) }
+        : {}),
+    },
+  });
 }
 
 /** Erster nicht abschließender Lead-Status („Neu“). */
@@ -517,6 +565,8 @@ async function importEvent(event: {
       await prisma.lead.update({ where: { id: leadId }, data: { createdAt: submittedAt } });
     }
   }
+
+  await storeSetterData(leadId, mapped.keyed, mapped.whatsappConsent ?? whatsappDisclaimerConsent(raw.custom_disclaimer_responses), origin[0].value);
 
   const noteLines = [
     existing ? `Erneute Anfrage über ${origin[0].value}.` : `Eingegangen über ${origin[0].value}.`,

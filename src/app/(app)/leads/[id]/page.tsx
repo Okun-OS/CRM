@@ -90,6 +90,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
                   nextStepAt: lead.nextStepAt,
                   ownerId: lead.owner?.id ?? null,
                   properties: lead.properties,
+                  whatsappConsent: Boolean(lead.whatsappConsentAt),
                 },
               }}
             />
@@ -109,6 +110,14 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
                 { label: "Telefon", value: lead.phone ?? "—" },
                 { label: "Unternehmen", value: lead.companyName ?? "—" },
                 { label: "Quelle", value: lead.source ?? "—" },
+                {
+                  label: "WhatsApp-Einwilligung",
+                  value: lead.contactStoppedAt
+                    ? "Kontaktstopp (abgemeldet)"
+                    : lead.whatsappConsentAt
+                      ? `Ja, seit ${formatDate(lead.whatsappConsentAt)}${lead.whatsappConsentText ? ` – ${lead.whatsappConsentText}` : ""}`
+                      : "Nein",
+                },
                 { label: "Bewertung", value: lead.score !== null ? String(lead.score) : "—" },
                 { label: "Nächster Schritt", value: lead.nextStepAt ? formatDate(lead.nextStepAt) : "—" },
                 { label: "Erstellt", value: formatDate(lead.createdAt) },

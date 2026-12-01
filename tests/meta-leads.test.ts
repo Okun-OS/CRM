@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
 import {
   mapMetaFields,
+  whatsappDisclaimerConsent,
   pollMetaPage,
   processDueMetaLeads,
   processMetaLeadEvent,
@@ -418,7 +419,7 @@ describe("Zuordnung der Formularfelder", () => {
         },
         { name: "e-mail-adresse", values: ["wardak@example.com"] },
       ]),
-    ).toEqual({
+    ).toMatchObject({
       firstName: "Wardak",
       lastName: "Ajmal",
       email: "wardak@example.com",
@@ -433,6 +434,27 @@ describe("Zuordnung der Formularfelder", () => {
         },
       ],
     });
+  });
+
+  it("legt Antworten mit Schlüssel ab und erkennt eine WhatsApp-Einwilligung", () => {
+    const mapped = mapMetaFields([
+      { name: "full_name", values: ["Mia Muster"] },
+      { name: "Wie viele Mitarbeiter haben Sie?", values: ["40"] },
+      { name: "whatsapp_kontakt_erlaubt?", values: ["Ja, gerne"] },
+      { name: "whatsapp_nummer", values: ["+49 151 1234567"] },
+    ]);
+    expect(mapped.phone).toBe("+49 151 1234567");
+    expect(mapped.whatsappConsent).toBe("Whatsapp kontakt erlaubt?: Ja, gerne");
+    expect(mapped.keyed).toEqual(
+      expect.arrayContaining([
+        { key: "viele_mitarbeiter_haben_sie", label: "Wie viele Mitarbeiter haben Sie?", value: "40" },
+        { key: "whatsapp_kontakt_erlaubt", label: "Whatsapp kontakt erlaubt?", value: "Ja, gerne" },
+      ]),
+    );
+    expect(mapMetaFields([{ name: "whatsapp_ok", values: ["nein"] }]).whatsappConsent).toBeNull();
+    expect(whatsappDisclaimerConsent([{ checkbox_key: "WhatsApp Kontakt", is_checked: "1" }])).toMatch(/angehakt/);
+    expect(whatsappDisclaimerConsent([{ checkbox_key: "WhatsApp Kontakt", is_checked: "0" }])).toBeNull();
+    expect(whatsappDisclaimerConsent([{ checkbox_key: "newsletter", is_checked: "1" }])).toBeNull();
   });
 
   it("ordnet frei formulierte Fragen nur zu, wenn die Antwort passt", () => {
@@ -464,7 +486,7 @@ describe("Zuordnung der Formularfelder", () => {
         { name: "city", values: ["Hamburg"] },
         { name: "welche_leistung", values: ["Wartung", "Montage"] },
       ]),
-    ).toEqual({
+    ).toMatchObject({
       firstName: "Anna Maria",
       lastName: "Beispiel",
       email: null,

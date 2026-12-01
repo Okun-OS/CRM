@@ -13,7 +13,7 @@ import { AI_PURPOSES, AI_STATE_LABELS, MESSAGE_STATUS_LABELS, PURPOSE_LABELS, bl
 import { SETTER_SOURCES, templateValues } from "@/lib/setter/definition";
 import { appointmentLabel } from "@/lib/setter/slots";
 import { resolveSetter } from "./config";
-import { enqueueSend, knownAnswers, lockConversation, setterTimeline } from "./engine";
+import { enqueueSend, knownAnswers, lockConversation, setterTimeline, summaryText, type HandoverSummary } from "./engine";
 import { upcomingAppointment } from "./lead-state";
 import { resolveConnection } from "./whatsapp/adapter";
 
@@ -132,7 +132,7 @@ export async function getConversation(ctx: ActorContext, id: string) {
     source: conversation.source,
     optOutAt: conversation.optOutAt?.toISOString() ?? null,
     handoverReason: conversation.handoverReason,
-    handoverSummary: conversation.handoverSummary,
+    handoverSummary: summaryOf(conversation.handoverSummary, timeZone),
     hotReason: conversation.hotSince ? conversation.hotReason : null,
     owner: authors.find((author) => author.id === conversation.humanOwnerId) ?? null,
     windowOpen,
@@ -173,6 +173,15 @@ export async function getConversation(ctx: ActorContext, id: string) {
       sandbox: Boolean((message.meta as Record<string, unknown> | null)?.isSandbox),
     })),
   };
+}
+
+function summaryOf(value: unknown, timeZone: string): string | null {
+  if (!value || typeof value !== "object" || !("qualification" in value)) return null;
+  try {
+    return summaryText(value as HandoverSummary, timeZone);
+  } catch {
+    return null;
+  }
 }
 
 async function loadOwned(ctx: ActorContext, id: string) {

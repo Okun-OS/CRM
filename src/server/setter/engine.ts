@@ -127,7 +127,8 @@ export async function queueAiMessage(input: {
 export async function onLeadCreated(organizationId: string, leadId: string): Promise<void> {
   const config = await prisma.setterConfig.findUnique({ where: { organizationId }, select: { status: true } });
   if (config?.status !== "ACTIVE") return;
-  await enqueue("setter.leadReceived", { leadId }, { singletonKey: `wa-lead:${leadId}`, organizationId, maxAttempts: 3 });
+  // Kurz warten: Formular-Importe legen Einwilligung und Antworten direkt nach dem Lead ab.
+  await enqueue("setter.leadReceived", { leadId }, { singletonKey: `wa-lead:${leadId}`, organizationId, maxAttempts: 3, runAt: new Date(Date.now() + 5_000) });
 }
 
 /** Offenes Gespräch je Rufnummer finden oder anlegen (§7.1 Schritt 6). */

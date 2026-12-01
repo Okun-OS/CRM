@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { Button } from "@/components/ui/button";
-import { DateTimeInput, Field, Input, Select, Textarea } from "@/components/ui/field";
+import { Checkbox, DateTimeInput, Field, Input, Select, Textarea } from "@/components/ui/field";
 import { useReference } from "@/components/app/reference-provider";
 import { PropertyFields } from "@/components/crm/property-fields";
 import { api } from "@/lib/api-client";
@@ -23,6 +23,8 @@ export type LeadFormValues = {
   nextStepAt?: string | null;
   ownerId?: string | null;
   properties?: Record<string, unknown>;
+  /** Einwilligung in WhatsApp-Nachrichten (Voraussetzung für den WhatsApp-Setter). */
+  whatsappConsent?: boolean;
 };
 
 export function LeadForm({
@@ -136,6 +138,19 @@ export function LeadForm({
             onChange={(event) => set("qualification", event.target.value)}
           />
         </Field>
+        <label className="flex items-start gap-2.5 text-sm">
+          <Checkbox
+            className="mt-0.5"
+            checked={Boolean(values.whatsappConsent)}
+            onChange={(event) => set("whatsappConsent", event.target.checked)}
+          />
+          <span>
+            <span className="font-medium text-ink-800">WhatsApp-Einwilligung liegt vor</span>
+            <span className="block text-xs text-ink-500">
+              Nur ankreuzen, wenn die Person ausdrücklich zugestimmt hat, per WhatsApp kontaktiert zu werden. Ohne Einwilligung schreibt der WhatsApp-Setter nicht.
+            </span>
+          </span>
+        </label>
       </FormSection>
 
       {data?.properties.LEAD.length ? (

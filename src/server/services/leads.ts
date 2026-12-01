@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { assertPermission, type ActorContext } from "@/lib/context";
 import { liveScope, scope, assertFound } from "@/lib/tenant";
@@ -153,6 +154,10 @@ export async function getLead(ctx: ActorContext, id: string) {
     source: lead.source,
     score: lead.score,
     qualification: lead.qualification,
+    whatsappConsentAt: lead.whatsappConsentAt?.toISOString() ?? null,
+    whatsappConsentText: lead.whatsappConsentText,
+    whatsappConsentSource: lead.whatsappConsentSource,
+    contactStoppedAt: lead.contactStoppedAt?.toISOString() ?? null,
     nextStepAt: lead.nextStepAt?.toISOString() ?? null,
     lastActivityAt: lead.lastActivityAt?.toISOString() ?? null,
     owner: lead.owner,
@@ -208,6 +213,8 @@ export async function createLead(ctx: ActorContext, input: z.input<typeof leadIn
       ownerId: data.ownerId ?? ctx.userId,
       contactId: data.contactId,
       companyId: data.companyId,
+      ...consentFields(ctx, data.whatsappConsent, data.whatsappConsentText, null),
+      ...(data.answers ? { answers: data.answers as Prisma.InputJsonValue } : {}),
     },
   });
 
@@ -234,6 +241,18 @@ export async function createLead(ctx: ActorContext, input: z.input<typeof leadIn
   return getLead(ctx, lead.id);
 }
 
+/** Einwilligung setzen (mit Zeitpunkt und Quelle) oder entfernen; eine bestehende bleibt unverändert. */
+function consentFields(ctx: ActorContext, consent: boolean | undefined, text: string | null | undefined, current: Date | null) {
+  if (consent === undefined) return {};
+  if (!consent) return { whatsappConsentAt: null, whatsappConsentText: null, whatsappConsentSource: null };
+  if (current) return text ? { whatsappConsentText: text } : {};
+  return {
+    whatsappConsentAt: new Date(),
+    whatsappConsentText: text ?? "Einwilligung im CRM erfasst",
+    whatsappConsentSource: ctx.origin ? `api: ${ctx.origin}` : ctx.credentialId ? "api" : `crm: ${ctx.name || ctx.email}`,
+  };
+}
+
 export async function updateLead(
   ctx: ActorContext,
   id: string,
@@ -253,8 +272,21 @@ export async function updateLead(
   await assertRelationsExist(ctx, { contactId: data.contactId, companyId: data.companyId });
   await assertOwnerInOrganization(ctx, data.ownerId);
 
-  const { properties, ...fields } = data;
-  const updated = await prisma.lead.update({ where: { id: existing.id }, data: fields });
+  const { properties, whatsappConsent, whatsappConsentText, answers, ...fields } = data;
+  const updated = await prisma.lead.update({
+    where: { id: existing.id },
+    data: {
+      ...fields,
+      ...consentFields(ctx, whatsappConsent, whatsappConsentText, existing.whatsappConsentAt),
+      ...(answers ? { answers: answers as Prisma.InputJsonValue } : {}),
+    },
+  });
+  if (whatsappConsent !== undefined && Boolean(existing.whatsappConsentAt) !== whatsappConsent) {
+    await logSystemActivity(ctx, {
+      subject: whatsappConsent ? "WhatsApp-Einwilligung erfasst" : "WhatsApp-Einwilligung entfernt",
+      links: { leadId: id, contactId: updated.contactId, companyId: updated.companyId },
+    });
+  }
   if (properties) await writeValues(ctx, "LEAD", id, properties);
 
   const delta = diff(existing as unknown as Record<string, unknown>, fields as Record<string, unknown>);

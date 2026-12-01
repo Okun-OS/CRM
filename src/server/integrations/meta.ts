@@ -303,10 +303,12 @@ export type MetaLead = {
   platform?: string;
   is_organic?: boolean;
   field_data?: { name: string; values?: string[] }[];
+  /** Eigene Einwilligungs-Kästchen im Formular (z. B. „WhatsApp-Kontakt erlaubt“). */
+  custom_disclaimer_responses?: { checkbox_key?: string; is_checked?: string | boolean }[];
 };
 
 const LEAD_FIELDS = "id,created_time,ad_id,form_id,field_data";
-const LEAD_FIELDS_WITH_AD = `${LEAD_FIELDS},ad_name,adset_name,campaign_name,platform,is_organic`;
+const LEAD_FIELDS_WITH_AD = `${LEAD_FIELDS},ad_name,adset_name,campaign_name,platform,is_organic,custom_disclaimer_responses`;
 
 /**
  * Die Angaben einer Formular-Einsendung. Erst mit Kampagne und Plattform;

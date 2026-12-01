@@ -153,6 +153,15 @@ export const leadInputSchema = z.object({
   contactId: optionalString(30),
   companyId: optionalString(30),
   properties: propertiesInput,
+  /** Ausdrückliche Einwilligung in WhatsApp-Nachrichten (Voraussetzung für den WhatsApp-Setter). */
+  whatsappConsent: z.boolean().optional(),
+  /** Wortlaut bzw. Quelle der Einwilligung, z. B. der Text des Formular-Kästchens. */
+  whatsappConsentText: optionalString(500),
+  /** Antworten aus dem Formular mit Schlüssel — der Setter fragt Bekanntes nicht erneut. */
+  answers: z
+    .array(z.object({ key: z.string().regex(/^[a-z0-9_]{1,40}$/, "Schlüssel: Kleinbuchstaben, Ziffern, _"), label: z.string().max(200).optional(), value: z.string().max(300) }))
+    .max(60)
+    .optional(),
 });
 
 export const leadUpdateSchema = leadInputSchema.partial();

@@ -3,6 +3,7 @@ import { getActor } from "@/lib/auth/session";
 import { can } from "@/lib/context";
 import { PageHeader } from "@/components/ui/misc";
 import { LeadsList } from "./leads-list";
+import { LeadsSubnav } from "./leads-subnav";
 
 export const metadata: Metadata = { title: "Leads" };
 export const dynamic = "force-dynamic";
@@ -13,6 +14,7 @@ export default async function LeadsPage() {
 
   return (
     <div className="space-y-5">
+      <LeadsSubnav active="leads" showSetter={can(actor, "setter.read")} />
       <PageHeader
         title="Leads"
         description="Neue Interessenten mit eigenem Qualifizierungsprozess – bis zur Konvertierung in Kontakt, Unternehmen und Deal."
