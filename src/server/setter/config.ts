@@ -1,7 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
-import { assertPermission, type ActorContext } from "@/lib/context";
+import { assertPermission, can, type ActorContext } from "@/lib/context";
 import { writeAudit } from "@/lib/audit";
 import { Conflict, ValidationError } from "@/lib/api/errors";
 import {
@@ -103,7 +103,7 @@ export async function getSetterOverview(ctx: ActorContext) {
   const config = await ensureSetterConfig(ctx.organizationId);
   const company = await organizationName(ctx.organizationId);
   const draft = parseDefinition(config.draft, company);
-  const [versions, connection, check, globalStop] = await Promise.all([
+  const [versions, connection, check, globalStop, published, approvedTemplates, consentLeads, simulations] = await Promise.all([
     prisma.setterConfigVersion.findMany({
       where: { setterConfigId: config.id },
       orderBy: { versionNo: "desc" },
@@ -113,7 +113,40 @@ export async function getSetterOverview(ctx: ActorContext) {
     resolveConnection(ctx.organizationId),
     checkSetterDefinition(ctx.organizationId, draft),
     globalStopActive(),
+    config.publishedVersionNo !== null
+      ? prisma.setterConfigVersion.findUnique({
+          where: { setterConfigId_versionNo: { setterConfigId: config.id, versionNo: config.publishedVersionNo } },
+          select: { definition: true },
+        })
+      : null,
+    prisma.waTemplate.findMany({ where: { organizationId: ctx.organizationId, status: "APPROVED" }, select: { id: true } }),
+    prisma.lead.count({ where: { organizationId: ctx.organizationId, deletedAt: null, whatsappConsentAt: { not: null } } }),
+    prisma.setterSimulationRun.findMany({ where: { organizationId: ctx.organizationId }, select: { transcript: true }, orderBy: { createdAt: "desc" }, take: 20 }),
   ]);
+  const publishedDefinition = published ? parseDefinition(published.definition, company) : null;
+  const firstTemplateApproved = approvedTemplates.some((template) => template.id === (publishedDefinition ?? draft).firstMessage.templateId);
+  const simulated = simulations.some((run) => Array.isArray(run.transcript) && (run.transcript as { role?: string }[]).some((entry) => entry?.role === "lead"));
+  const readiness = [
+    {
+      key: "connection",
+      label: "Offizielle WhatsApp-Verbindung",
+      done: Boolean(connection && connection.mode === "LIVE" && adapterReady(connection)),
+      hint: !connection
+        ? "Noch keine Verbindung — unter Einstellungen → Integrationen → WhatsApp verbinden."
+        : connection.mode === "SANDBOX"
+          ? "Nur Testverbindung: Nachrichten werden nicht zugestellt."
+          : adapterReady(connection)
+            ? null
+            : "Verbunden, aber noch nicht sendebereit (Zugangsdaten oder App-Geheimnis fehlen).",
+    },
+    { key: "opt_in", label: "Opt-in-Erfassung", done: consentLeads > 0, hint: consentLeads > 0 ? `${consentLeads} Leads mit WhatsApp-Einwilligung` : "Noch kein Lead mit WhatsApp-Einwilligung — Formularfeld oder Lead-Formular ergänzen." },
+    { key: "template", label: "Genehmigte Vorlage", done: approvedTemplates.length > 0, hint: approvedTemplates.length ? null : "Vorlage anlegen und bei Meta einreichen." },
+    { key: "first_message", label: "Erstnachricht festgelegt", done: firstTemplateApproved, hint: firstTemplateApproved ? null : "Unter „Abläufe“ eine genehmigte Vorlage als Erstnachricht wählen und freigeben." },
+    { key: "published", label: "Vorgaben freigegeben", done: config.publishedVersionNo !== null, hint: config.publishedVersionNo !== null ? null : "Entwurf prüfen und freigeben." },
+    { key: "simulated", label: "Simulation getestet", done: simulated, hint: simulated ? null : "Unter „Simulation & Training“ mindestens ein Gespräch durchspielen." },
+    { key: "active", label: "Versand aktiv", done: config.status === "ACTIVE" && !globalStop, hint: globalStop ? "Not-Aus des Betreibers ist aktiv." : config.status === "ACTIVE" ? null : "Nach der Freigabe aktivieren." },
+  ];
+  const unpublishedChanges = !publishedDefinition || JSON.stringify(publishedDefinition) !== JSON.stringify(draft);
   return {
     status: config.status,
     revision: config.revision,
@@ -132,6 +165,9 @@ export async function getSetterOverview(ctx: ActorContext) {
       : null,
     globalStop,
     company,
+    readiness,
+    unpublishedChanges,
+    canManage: can(ctx, "setter.manage"),
   };
 }
 

@@ -10,7 +10,7 @@ import { cancelJobs, enqueue } from "@/server/jobs/queue";
 import { renderTemplate } from "@/lib/setter/rules";
 import { isServiceWindowOpen, SERVICE_WINDOW_MS } from "@/lib/setter/time";
 import { AI_PURPOSES, AI_STATE_LABELS, MESSAGE_STATUS_LABELS, PURPOSE_LABELS, blockReasonLabel } from "@/lib/setter/codes";
-import { templateValues } from "@/lib/setter/definition";
+import { SETTER_SOURCES, templateValues } from "@/lib/setter/definition";
 import { appointmentLabel } from "@/lib/setter/slots";
 import { resolveSetter } from "./config";
 import { enqueueSend, knownAnswers, lockConversation, setterTimeline } from "./engine";
@@ -26,6 +26,7 @@ import { resolveConnection } from "./whatsapp/adapter";
 export const conversationListSchema = z.object({
   filter: z.enum(["all", "ai", "paused", "stopped", "hot", "unread", "closed", "mine"]).default("all"),
   search: z.string().trim().max(100).optional(),
+  source: z.enum(SETTER_SOURCES).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(5).max(100).default(30),
 });
@@ -42,6 +43,7 @@ export async function listConversations(ctx: ActorContext, input: z.input<typeof
   if (query.filter === "hot") filters.push({ hotSince: { not: null } });
   if (query.filter === "unread") filters.push({ unreadCount: { gt: 0 } });
   if (query.filter === "mine") filters.push({ humanOwnerId: ctx.userId });
+  if (query.source) filters.push({ source: query.source });
   if (query.search) {
     const term = query.search;
     filters.push({

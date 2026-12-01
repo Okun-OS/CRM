@@ -6,11 +6,11 @@ import { enqueue } from "@/server/jobs/queue";
 import { updateLead } from "@/server/services/leads";
 import { computeQualification, detectAppointmentChange } from "@/lib/setter/rules";
 import { activePhases, type SetterDefinition } from "@/lib/setter/definition";
-import { applyGuards, approvedTextsOf, searchKnowledge, type GuardResult } from "@/lib/setter/guards";
+import { applyGuards, approvedTextsOf, handoffPointMessage, searchKnowledge, type GuardResult } from "@/lib/setter/guards";
 import type { Slot } from "@/lib/setter/slots";
 import { resolveSetter } from "./config";
 import { setterSystemContext } from "./context";
-import { decideNextMessage, type SetterAiInput } from "./ai";
+import { buildSetterAiInput, decideNextMessage } from "./ai";
 import { advanceLeadStatus, upcomingAppointment } from "./lead-state";
 import { conversationRecipients, notifyUsers } from "./notify";
 import { executeOptOut, handover, knownAnswers, lockConversation, queueAiMessage, setterTimeline } from "./engine";
@@ -68,36 +68,23 @@ export async function replyJob(payload: { conversationId: string }): Promise<str
     : null;
   const available = eligible ? await freeSlotsFor(conversation.organizationId, definition, { excludeStarts: rescheduleFrom ? [rescheduleFrom.startAt] : [] }) : [];
   const knowledge = searchKnowledge(definition.knowledge, lastLeadMessage);
-  const questions = definition.qualification.questions;
-
-  const input: SetterAiInput = {
-    now: new Date().toISOString(),
+  const input = buildSetterAiInput({
+    definition,
     company: setter.company,
-    campaign: null,
-    offer: definition.offer.name || definition.offer.description ? definition.offer : null,
     lead: { firstName: lead?.firstName ?? null, company: lead?.companyName ?? null, qualificationStatus: lead?.qualificationStatus ?? null, score: lead?.score ?? null },
     known,
-    questions: questions.map((question) => ({ key: question.key, label: question.label, required: question.required, answered: Boolean(known[question.key]) })),
-    missingQuestions: questions.filter((question) => !known[question.key]).map((question) => ({ key: question.key, label: question.label, required: question.required })),
-    pendingQuestionKey: typeof lastSetterMeta.askedKey === "string" ? lastSetterMeta.askedKey : null,
-    objections: definition.objections,
-    knowledge: knowledge.map((entry) => ({ title: entry.title, content: entry.content, source: "Setter-Wissen" })),
     phase: conversation.phase,
-    booking: {
-      enabled: definition.booking.enabled,
-      eligible,
-      available: available.map((slot) => ({ id: slot.id, label: slot.label })),
-      offered: offered.map((slot) => ({ id: slot.id, label: slot.label })),
-    },
+    pendingQuestionKey: typeof lastSetterMeta.askedKey === "string" ? lastSetterMeta.askedKey : null,
+    booking: { eligible, available, offered },
+    knowledge,
     history: history.map((message) => ({
       role: message.direction === "IN" ? "lead" : message.author === "user" ? "mitarbeiter" : "setter",
       text: message.body,
       at: (message.sentAt ?? message.createdAt).toISOString(),
     })),
     lastLeadMessage,
-    address: definition.identity.address,
     reengagement,
-  };
+  });
 
   const ai = await decideNextMessage(input, definition);
   const guarded = applyGuards({
@@ -160,10 +147,7 @@ export async function replyJob(payload: { conversationId: string }): Promise<str
   await updateHotLead(conversation.id, definition, qualification, bookedNow);
   const atScore = definition.handoff.atScore;
   if (!bookedNow && atScore !== null && qualification && qualification.score !== null && qualification.score >= atScore && qualification.status !== "not_qualified") {
-    const text =
-      definition.identity.address === "sie"
-        ? "Vielen Dank für Ihre Antworten – das klingt sehr passend! Damit Sie die beste Beratung bekommen, übernimmt ab hier eine Kollegin bzw. ein Kollege aus unserem Vertrieb und meldet sich in Kürze bei Ihnen."
-        : "Danke für deine Antworten – das klingt sehr passend! Damit du die beste Beratung bekommst, übernimmt ab hier eine Kollegin bzw. ein Kollege aus unserem Vertrieb und meldet sich in Kürze bei dir.";
+    const text = handoffPointMessage(definition.identity.address);
     await handover(conversation.id, `Übergabepunkt erreicht (Score ${qualification.score} von mindestens ${atScore}) – Übergabe an den Vertrieb`, {
       message: text,
       basedOnInboundAt: last.id,

@@ -17,7 +17,7 @@ import { adapterFor, adapterReady, mapTemplateStatus, resolveConnection } from "
  * Status abgleichen, genehmigte Vorlagen als neue Version bearbeiten.
  */
 
-const templateInput = z.object({
+export const templateInput = z.object({
   baseName: z.string().trim().min(1).max(90),
   category: z.enum(["marketing", "utility", "authentication"]),
   purpose: z.enum(Object.keys(TEMPLATE_PURPOSES) as [string, ...string[]]),

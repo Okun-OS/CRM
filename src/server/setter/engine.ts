@@ -130,6 +130,41 @@ export async function onLeadCreated(organizationId: string, leadId: string): Pro
   await enqueue("setter.leadReceived", { leadId }, { singletonKey: `wa-lead:${leadId}`, organizationId, maxAttempts: 3 });
 }
 
+/** Offenes Gespräch je Rufnummer finden oder anlegen (§7.1 Schritt 6). */
+export async function ensureConversation(input: {
+  lead: { id: string; organizationId: string; contactId: string | null; source: string | null };
+  phone: string;
+  connectionId: string;
+  setterVersionNo: number | null;
+  definition: SetterDefinition;
+}) {
+  const { lead, phone, definition } = input;
+  const openKey = openKeyFor(lead.organizationId, phone);
+  const existing = await prisma.waConversation.findUnique({ where: { openKey } });
+  if (existing) return existing;
+  const firstPhase = activePhases(definition)[0];
+  try {
+    return await prisma.waConversation.create({
+      data: {
+        organizationId: lead.organizationId,
+        leadId: lead.id,
+        contactId: lead.contactId,
+        phone,
+        openKey,
+        connectionId: input.connectionId,
+        setterVersionNo: input.setterVersionNo,
+        aiState: "ACTIVE",
+        phase: firstPhase?.key ?? null,
+        phaseHistory: firstPhase ? [{ phase: firstPhase.key, at: new Date().toISOString() }] : [],
+        source: leadSource(lead.source),
+      },
+    });
+  } catch (error) {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error;
+    return prisma.waConversation.findUniqueOrThrow({ where: { openKey } });
+  }
+}
+
 /* ── §7.1 Start nach Lead-Eingang ──────────────────────────────────────── */
 
 export type StartOutcome = { started: true; messageId: string; scheduledFor: string } | { started: false; reason: BlockReason | "already_started" | "linked" | "silent" };
@@ -167,30 +202,7 @@ export async function leadReceivedJob(payload: { leadId: string }): Promise<Star
   if (template.status !== "APPROVED") return stop("template_not_approved");
 
   // §7.1 Schritt 6: offenes Gespräch je Rufnummer.
-  const openKey = openKeyFor(lead.organizationId, phone);
-  let conversation = await prisma.waConversation.findUnique({ where: { openKey } });
-  if (!conversation) {
-    try {
-      conversation = await prisma.waConversation.create({
-        data: {
-          organizationId: lead.organizationId,
-          leadId: lead.id,
-          contactId: lead.contactId,
-          phone,
-          openKey,
-          connectionId: connection.id,
-          setterVersionNo: setter.versionNo,
-          aiState: "ACTIVE",
-          phase: activePhases(definition)[0]?.key ?? null,
-          phaseHistory: activePhases(definition)[0] ? [{ phase: activePhases(definition)[0].key, at: new Date().toISOString() }] : [],
-          source: leadSource(lead.source),
-        },
-      });
-    } catch (error) {
-      if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error;
-      conversation = await prisma.waConversation.findUniqueOrThrow({ where: { openKey } });
-    }
-  }
+  const conversation = await ensureConversation({ lead, phone, connectionId: connection.id, setterVersionNo: setter.versionNo, definition });
   if (conversation.optOutAt || conversation.aiState === "STOPPED") return stop("opted_out");
   const recentOutbound = await prisma.waMessage.findFirst({
     where: {

@@ -11,6 +11,7 @@ import { templateValues, type SetterDefinition } from "@/lib/setter/definition";
 import { TEST_CALENDAR_NOTE } from "@/lib/setter/codes";
 import { CalendarError } from "./calendar/types";
 import { calendarFor } from "./calendar-access";
+import { bookingConfirmationMessage } from "@/lib/setter/guards";
 import { resolveSetter } from "./config";
 import { setterSystemContext } from "./context";
 import { conversationRecipients, notifyUsers } from "./notify";
@@ -205,7 +206,7 @@ export async function bookSlot(input: { conversationId: string; slot: Slot; defi
     ? `${address === "sie" ? "Ihr" : "Dein"} Termin wurde verschoben: ${slotText}. Der bisherige Termin am ${rescheduledText} ist abgesagt.`
     : rescheduleProblem
       ? `${address === "sie" ? "Ihr" : "Dein"} neuer Termin ist bestätigt: ${slotText}.`
-      : `${address === "sie" ? "Ihr" : "Dein"} Termin ist bestätigt: ${slotText}. Wir freuen uns auf das Gespräch!`;
+      : bookingConfirmationMessage(address, slot.label);
   await queueAiMessage({
     conversationId: conversation.id,
     organizationId: conversation.organizationId,

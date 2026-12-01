@@ -84,6 +84,18 @@ export function handoverMessage(address: "du" | "sie"): string {
     : "Danke dir! Ich gebe dein Anliegen an eine Kollegin bzw. einen Kollegen weiter, die oder der sich hier im Chat bei dir meldet.";
 }
 
+/** Text beim Erreichen des Übergabepunkts (§7.9). */
+export function handoffPointMessage(address: "du" | "sie"): string {
+  return address === "sie"
+    ? "Vielen Dank für Ihre Antworten – das klingt sehr passend! Damit Sie die beste Beratung bekommen, übernimmt ab hier eine Kollegin bzw. ein Kollege aus unserem Vertrieb und meldet sich in Kürze bei Ihnen."
+    : "Danke für deine Antworten – das klingt sehr passend! Damit du die beste Beratung bekommst, übernimmt ab hier eine Kollegin bzw. ein Kollege aus unserem Vertrieb und meldet sich in Kürze bei dir.";
+}
+
+/** Buchungsbestätigung im Chat (§7.11). */
+export function bookingConfirmationMessage(address: "du" | "sie", slotLabelText: string): string {
+  return `${address === "sie" ? "Ihr" : "Dein"} Termin ist bestätigt: ${slotLabelText.replace(/ Uhr$/, "")} Uhr. Wir freuen uns auf das Gespräch!`;
+}
+
 export function approvedTextsOf(definition: SetterDefinition, knowledge: { title: string; content: string }[]): string[] {
   const offer = definition.offer;
   return [

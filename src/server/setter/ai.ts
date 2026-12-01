@@ -37,6 +37,49 @@ export type SetterAiInput = {
   reengagement: null | "no_show" | "reactivation";
 };
 
+/** Eingabe für die KI — gemeinsam für Echtbetrieb und Simulation (§7.7: dieselbe KI-Funktion). */
+export function buildSetterAiInput(input: {
+  definition: SetterDefinition;
+  company: string;
+  lead: { firstName: string | null; company: string | null; qualificationStatus: string | null; score: number | null };
+  known: Record<string, string>;
+  phase: string | null;
+  pendingQuestionKey: string | null;
+  booking: { eligible: boolean; available: { id: string; label: string }[]; offered: { id: string; label: string }[] };
+  knowledge: { title: string; content: string }[];
+  history: SetterAiInput["history"];
+  lastLeadMessage: string;
+  reengagement: SetterAiInput["reengagement"];
+  now?: Date;
+}): SetterAiInput {
+  const { definition, known } = input;
+  const questions = definition.qualification.questions;
+  return {
+    now: (input.now ?? new Date()).toISOString(),
+    company: input.company,
+    campaign: null,
+    offer: definition.offer.name || definition.offer.description ? definition.offer : null,
+    lead: input.lead,
+    known,
+    questions: questions.map((question) => ({ key: question.key, label: question.label, required: question.required, answered: Boolean(known[question.key]) })),
+    missingQuestions: questions.filter((question) => !known[question.key]).map((question) => ({ key: question.key, label: question.label, required: question.required })),
+    pendingQuestionKey: input.pendingQuestionKey,
+    objections: definition.objections,
+    knowledge: input.knowledge.map((entry) => ({ title: entry.title, content: entry.content, source: "Setter-Wissen" })),
+    phase: input.phase,
+    booking: {
+      enabled: definition.booking.enabled,
+      eligible: input.booking.eligible,
+      available: input.booking.available.map((slot) => ({ id: slot.id, label: slot.label })),
+      offered: input.booking.offered.map((slot) => ({ id: slot.id, label: slot.label })),
+    },
+    history: input.history,
+    lastLeadMessage: input.lastLeadMessage,
+    address: definition.identity.address,
+    reengagement: input.reengagement,
+  };
+}
+
 export type AiOutcome = { decision: SetterDecision | null; model: string; sandbox: boolean; error: string | null };
 
 const EMOJI = { none: "keine", sparse: "sparsam (höchstens eines)", normal: "normal" } as const;
