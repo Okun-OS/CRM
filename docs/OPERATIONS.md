@@ -31,6 +31,9 @@ Vorlage: `.env.example`.
 | `TRUST_PROXY` | nein | `1` nur hinter einem vertrauenswürdigen Proxy: erst dann wird `X-Forwarded-For` ausgewertet |
 | `RESEND_API_KEY`, `MAIL_FROM`, `MAIL_FROM_NAME` | nein | Versand von Einladungen über Resend — siehe „Betreiberzugang und Postausgang“ |
 | `META_APP_ID`, `META_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN` | nein | Meta Lead Ads: Leads aus Facebook-/Instagram-Formularen — siehe [docs/META-LEAD-ADS.md](META-LEAD-ADS.md) |
+| `ANTHROPIC_API_KEY`, `SETTER_AI_MODEL`, `SETTER_AI_MODE`, `SETTER_GLOBAL_STOP` | nein | KI-WhatsApp-Setter: ohne Schlüssel läuft er im Testmodus; `SETTER_GLOBAL_STOP=1` stoppt jeden Versand — siehe [docs/whatsapp-setter/UMSETZUNG.md](whatsapp-setter/UMSETZUNG.md) |
+| `WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID` | nein | WhatsApp-Nummer per Embedded Signup verbinden — siehe [docs/whatsapp-setter/WHATSAPP-VERBINDEN.md](whatsapp-setter/WHATSAPP-VERBINDEN.md) |
+| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_TENANT` | nein | Kalender für die Terminbuchung des Setters — siehe [docs/whatsapp-setter/KALENDER.md](whatsapp-setter/KALENDER.md) |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | nein | Push-Nachrichten. Ohne Angabe erzeugt der Server die Schlüssel selbst und legt sie verschlüsselt ab — siehe [docs/BENACHRICHTIGUNGEN.md](BENACHRICHTIGUNGEN.md) |
 | `NODE_ENV` | ja | `production` im Betrieb (aktiviert HSTS und strengere CSP) |
 
@@ -171,6 +174,8 @@ definiert den Vertrag: `put`, `get`, `remove`).
 | --- | --- | --- |
 | Webhook-Zustellung und -Wiederholungen | Zustell-Worker im Serverprozess (`src/server/services/webhook-worker.ts`, gestartet in `src/instrumentation.ts`) | alle 15 Sekunden, automatisch |
 | Aufräumen (abgelaufene `Idempotency-Key`s, Aufrufprotokolle > 30 Tage) | derselbe Worker | stündlich, automatisch |
+| WhatsApp-Setter: fällige Jobs (Start, Versand, Antworten, Follow-ups, Erinnerungen) | derselbe Worker (Tabelle `Job`) | alle 15 Sekunden, automatisch |
+| WhatsApp-Setter: hängende Sendungen aufräumen, Wochenbericht | derselbe Worker | alle 5 Minuten bzw. stündliche Prüfung |
 | Durchlauf des aktiven CRM | externer Scheduler: `POST /api/v1/scheduler/run` | alle 15 Minuten |
 
 Der Zustell-Worker braucht keinen externen Cron. Er reserviert jede Zustellung

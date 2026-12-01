@@ -57,7 +57,7 @@ export function FlowsTab({ draftApi, templates, onTemplatesChanged }: { draftApi
         </Grid>
         <HoursEditor label="Versandzeiten" hint="Follow-ups, Erinnerungen und Reaktivierungen gehen nur in diesem Fenster raus." value={timing.businessHours} onChange={(value) => update((next) => void (next.timing.businessHours = value))} disabled={off} />
         <Toggle
-          label="Erstnachricht auch außerhalb der Versandzeiten (außer nachts 21–8 Uhr)"
+          label="Erstnachricht auch außerhalb der Versandzeiten (außer nachts 22–7 Uhr)"
           hint="Speed-to-Lead: Neue Leads werden sofort angeschrieben – nachts nie."
           checked={timing.firstMessageAnyTime}
           onChange={(value) => update((next) => void (next.timing.firstMessageAnyTime = value))}

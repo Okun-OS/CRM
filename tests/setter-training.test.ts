@@ -7,6 +7,7 @@ import { activateSetter, ensureSetterConfig, getSetterOverview, publishSetter, s
 import { applySimulationInsight, rateSimulation, simulateTurn, startSimulation } from "@/server/setter/simulation";
 import { previewReactivation, startReactivation } from "@/server/setter/reactivation";
 import { setSetterAiOverride } from "@/server/setter/ai";
+import { sendJob } from "@/server/setter/engine";
 import { defaultDefinition } from "@/lib/setter/definition";
 import type { SetterDecision } from "@/lib/setter/guards";
 import { createTestOrganization } from "./setup/factories";
@@ -199,6 +200,36 @@ describe("Reaktivierung", () => {
   it("startet nicht ohne genehmigte Vorlage oder aktiven Setter", async () => {
     const { ctx, template } = await setup();
     await expect(startReactivation(ctx, { segment: "no_appointment", minAgeDays: 14, maxLeads: 10, templateId: template.id })).rejects.toThrow(/nicht aktiv/);
+  });
+});
+
+describe("Terminerinnerung", () => {
+  it("geht nicht raus, wenn der Termin inzwischen abgesagt ist", async () => {
+    const { ctx, template } = await setup({ activate: true });
+    const lead = await createLead(ctx, { firstName: "Mia", lastName: "Muster", phone: "0151 5556667", status: "new", whatsappConsent: true });
+    const conversation = await prisma.waConversation.create({
+      data: { organizationId: ctx.organizationId, leadId: lead.id, phone: "+491515556667", openKey: `${ctx.organizationId}:+491515556667`, source: "crm", aiState: "ACTIVE" },
+    });
+    const meeting = await prisma.meeting.create({
+      data: { organizationId: ctx.organizationId, leadId: lead.id, title: "Erstgespräch", startAt: new Date(Date.now() + 86_400_000), endAt: new Date(Date.now() + 88_200_000), status: "CANCELLED", ownerId: ctx.userId },
+    });
+    await prisma.waTemplate.update({ where: { id: template.id }, data: { purpose: "reminder" } });
+    const message = await prisma.waMessage.create({
+      data: {
+        organizationId: ctx.organizationId,
+        conversationId: conversation.id,
+        direction: "OUT",
+        author: "ai",
+        body: "Erinnerung",
+        kind: "template",
+        templateId: template.id,
+        purpose: "reminder",
+        status: "QUEUED",
+        meta: { appointmentId: meeting.id },
+      },
+    });
+    expect(await sendJob({ messageId: message.id })).toBe("cancel:appointment_not_upcoming");
+    expect(await prisma.waMessage.findUniqueOrThrow({ where: { id: message.id } })).toMatchObject({ status: "CANCELLED", blockReason: "appointment_not_upcoming" });
   });
 });
 

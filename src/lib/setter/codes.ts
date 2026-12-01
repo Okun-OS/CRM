@@ -27,6 +27,7 @@ export const BLOCK_REASONS = {
   appointment_changed: "Termin abgesagt oder umgebucht",
   quiet_hours: "Nachtruhe (22–7 Uhr) – wird am Morgen gesendet",
   appointment_upcoming: "Lead hat bereits einen neuen Termin",
+  appointment_not_upcoming: "Termin liegt nicht mehr in der Zukunft oder wurde abgesagt",
 } as const;
 
 export type BlockReason = keyof typeof BLOCK_REASONS;

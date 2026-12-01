@@ -325,6 +325,11 @@ export async function checkBeforeSend(tx: Tx, input: SendContext): Promise<Decis
   if ((message.purpose === "followup" || message.purpose === "reactivation") && (await upcomingAppointment(conversation.organizationId, conversation.leadId, now))) {
     return { action: "cancel", reason: "booked" };
   }
+  // Erinnerung nur, solange der Termin wirklich noch bevorsteht (Leitfaden §15).
+  if (message.purpose === "reminder" && typeof meta.appointmentId === "string") {
+    const meeting = await tx.meeting.findUnique({ where: { id: meta.appointmentId }, select: { status: true, startAt: true, deletedAt: true } });
+    if (!meeting || meeting.status !== "SCHEDULED" || meeting.deletedAt || meeting.startAt <= now) return { action: "cancel", reason: "appointment_not_upcoming" };
+  }
   if (message.purpose === "reply" && typeof meta.basedOnInboundAt === "string" && conversation.lastInboundAt) {
     if (conversation.lastInboundAt.getTime() > new Date(meta.basedOnInboundAt).getTime()) return { action: "cancel", reason: "stale" };
   }
