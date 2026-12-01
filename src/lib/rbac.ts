@@ -63,6 +63,14 @@ export const PERMISSIONS = [
   "outreach.replies",
   /// Versandkonten, Limits, Sendefenster, Sperrlisten.
   "outreach.settings",
+
+  // ─── WhatsApp-Setter ───────────────────────────────────────────────────
+  /// Gespräche, Kennzahlen und Konfiguration ansehen.
+  "setter.read",
+  /// Konfiguration, Vorlagen, Verbindungen, Freigabe und Aktivierung.
+  "setter.manage",
+  /// Selbst WhatsApp-Nachrichten schreiben (Team-Inbox).
+  "whatsapp.send",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -83,6 +91,7 @@ const READ_ONLY: Permission[] = [
   "users.read",
   "prospects.read",
   "outreach.sequences.read",
+  "setter.read",
 ];
 
 const SALES: Permission[] = [
@@ -104,6 +113,7 @@ const SALES: Permission[] = [
   "prospects.write",
   "outreach.enroll",
   "outreach.replies",
+  "whatsapp.send",
 ];
 
 const MANAGER: Permission[] = [
@@ -121,6 +131,7 @@ const MANAGER: Permission[] = [
   "audit.read",
   "prospects.delete",
   "outreach.sequences.manage",
+  "setter.manage",
 ];
 
 const ADMIN: Permission[] = [

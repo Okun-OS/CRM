@@ -103,6 +103,10 @@ enum MeetingStatus {
   SCHEDULED
   COMPLETED
   CANCELLED
+  /// Nicht erschienen (vom Team markiert) — löst ggf. das No-Show-Nachfassen aus.
+  NO_SHOW
+  /// Durch einen neuen Termin ersetzt (Umbuchung).
+  RESCHEDULED
 }
 
 enum EmailDirection {
@@ -219,6 +223,8 @@ enum SendingAccountStatus {
 enum SuppressionScope {
   EMAIL
   DOMAIN
+  /// Rufnummer (E.164), z. B. nach WhatsApp-Opt-out.
+  PHONE
 }
 
 enum SuppressionReason {
@@ -281,6 +287,18 @@ enum NotificationType {
   IMPORT_COMPLETED
   /// Eine Antwort aus der Akquise, bei der jemand entscheiden sollte.
   REPLY_RECEIVED
+  /// WhatsApp-Setter: ein Gespräch braucht einen Menschen („Freigabe nötig“).
+  SETTER_HANDOVER
+  /// WhatsApp-Setter: qualifiziert, aber noch ohne Termin.
+  SETTER_HOT_LEAD
+  /// WhatsApp-Setter: neue Nachricht in einem Gespräch, das ein Mensch führt.
+  SETTER_INBOUND
+  /// WhatsApp-Setter: Termin gebucht, abgesagt oder verschoben.
+  SETTER_APPOINTMENT
+  /// WhatsApp-Setter: Vorlage genehmigt, abgelehnt oder pausiert.
+  SETTER_TEMPLATE
+  /// WhatsApp-Setter: Wochenbericht.
+  SETTER_REPORT
 }
 
 /// Wie ein Webhook-Endpunkt beliefert wird. STANDARD ist das allgemeine
@@ -490,6 +508,15 @@ model Organization {
   metaLeadPages         MetaLeadPage[]
   metaLeadEvents        MetaLeadEvent[]
   notificationPreferences NotificationPreference[]
+  setterConfig          SetterConfig?
+  waConnections         WaConnection[]
+  waTemplates           WaTemplate[]
+  waConversations       WaConversation[]
+  waMessages            WaMessage[]
+  calendarConnections   CalendarConnection[]
+  contactConsents       ContactConsent[]
+  setterSimulations     SetterSimulationRun[]
+  setterReactivations   SetterReactivation[]
   activeCrmSetting      ActiveCrmSetting?
   activeCrmRules        ActiveCrmRuleSetting[]
 
@@ -809,6 +836,7 @@ model Contact {
   nextActions    NextAction[]
   automations    ScheduledAutomation[]
   suggestions    RecordSuggestion[]
+  consents       ContactConsent[]
 
   @@index([organizationId, deletedAt])
   @@index([organizationId, lastName, firstName])
@@ -868,6 +896,23 @@ model Lead {
   automationPausedUntil  DateTime?
   automationPausedReason String?
 
+  /// WhatsApp-Einwilligung, getrennt von der Datenschutz-Zustimmung erfasst.
+  whatsappConsentAt     DateTime?
+  whatsappConsentText   String?
+  whatsappConsentSource String?
+  /// Kontaktstopp: keine Nachricht mehr, auf keinem Weg (z. B. nach Opt-out).
+  contactStoppedAt   DateTime?
+  /// Testlead: nur in der Simulation, nie echte Nachrichten.
+  isTest             Boolean      @default(false)
+  /// Dublette eines anderen Leads — bekommt keine erneute Erstnachricht.
+  duplicateOfLeadId  String?
+  /// unknown | review | qualified | not_qualified (Setter-Qualifizierung)
+  qualificationStatus String?
+  /// [{criterion, points, source}]
+  scoreDetails       Json?
+  /// Antworten aus dem Formular: [{key, label, value}]
+  answers            Json?
+
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @updatedAt
   deletedAt          DateTime?
@@ -883,6 +928,8 @@ model Lead {
   domainEvents       DomainEventRecord[]
   nextActions        NextAction[]
   automations        ScheduledAutomation[]
+  meetings           Meeting[]
+  waConversations    WaConversation[]
 
   @@index([organizationId, deletedAt])
   @@index([organizationId, status])
@@ -1219,11 +1266,28 @@ model Meeting {
   contactId      String?
   companyId      String?
   dealId         String?
+  /// Termin zu einem Lead (z. B. vom WhatsApp-Setter gebucht).
+  leadId         String?
+  /// Kalender, in dem der Termin angelegt wurde (Setter-Buchung).
+  calendarConnectionId String?
+  /// google | microsoft | sandbox
+  calendarProvider String?
+  externalEventId  String?
+  timezone         String?
+  /// setter | user
+  bookedBy         String?
+  /// Lead war bei der Buchung qualifiziert.
+  qualified        Boolean?
+  /// Buchungsschlüssel: dieselbe Buchung entsteht nie doppelt.
+  idempotencyKey   String?       @unique
+  rescheduledFromId String?
+  cancelledAt      DateTime?
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
   deletedAt      DateTime?
 
   organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead           Lead?             @relation(fields: [leadId], references: [id], onDelete: SetNull)
   owner          User?             @relation("MeetingOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   contact        Contact?          @relation(fields: [contactId], references: [id], onDelete: Cascade)
   company        Company?          @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -1234,6 +1298,7 @@ model Meeting {
   @@index([organizationId, startAt])
   @@index([organizationId, ownerId, startAt])
   @@index([contactId, startAt])
+  @@index([leadId, startAt])
 }
 
 model MeetingAttendee {
@@ -1926,12 +1991,15 @@ model Notification {
   link           String?
   entityType     String?
   entityId       String?
+  /// Gegen Mehrfachmeldungen: gleiche Person, gleicher Schlüssel → nur einmal.
+  dedupeKey      String?
   readAt         DateTime?
   createdAt      DateTime         @default(now())
 
   organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@unique([organizationId, userId, dedupeKey])
   @@index([organizationId, userId, readAt, createdAt])
 }
 
@@ -2427,4 +2495,393 @@ model MetaLeadEvent {
 
   @@index([status, nextAttemptAt])
   @@index([organizationId, receivedAt])
+}
+
+/* ── WhatsApp-Setter ─────────────────────────────────────────────────── */
+/* Spezifikation: docs/whatsapp-setter/LEITFADEN.md, Umsetzung: UMSETZUNG.md */
+
+enum SetterStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+}
+
+/// Der Setter eines Arbeitsbereichs. Gespräche nutzen nur freigegebene
+/// Versionen (`SetterConfigVersion`); `draft` ist der Arbeitsstand.
+model SetterConfig {
+  id                 String       @id @default(cuid())
+  organizationId     String       @unique
+  status             SetterStatus @default(DRAFT)
+  draft              Json
+  publishedVersionNo Int?
+  /// Optimistisches Sperren: Speichern nur mit der zuletzt gelesenen Revision.
+  revision           Int          @default(0)
+  updatedById        String?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  versions           SetterConfigVersion[]
+}
+
+/// Unveränderliche Freigaben.
+model SetterConfigVersion {
+  id             String       @id @default(cuid())
+  setterConfigId String
+  versionNo      Int
+  definition     Json
+  publishedById  String?
+  createdAt      DateTime     @default(now())
+
+  setterConfig   SetterConfig @relation(fields: [setterConfigId], references: [id], onDelete: Cascade)
+
+  @@unique([setterConfigId, versionNo])
+}
+
+enum WaConnectionMode {
+  LIVE
+  SANDBOX
+}
+
+enum WaConnectionStatus {
+  CONNECTED
+  DISCONNECTED
+  ERROR
+}
+
+/// Eine WhatsApp-Business-Rufnummer (live über Embedded Signup) oder eine
+/// Testverbindung ohne echte Zustellung.
+model WaConnection {
+  id                 String             @id @default(cuid())
+  organizationId     String
+  mode               WaConnectionMode
+  status             WaConnectionStatus @default(CONNECTED)
+  label              String?
+  wabaId             String?
+  wabaName           String?
+  /// Meta-Kennung der Rufnummer — darüber werden eingehende Nachrichten zugeordnet.
+  phoneNumberId      String?            @unique
+  displayPhoneNumber String?
+  verifiedName       String?
+  qualityRating      String?
+  nameStatus         String?
+  numberStatus       String?
+  businessVerified   Boolean?
+  /// AES-256-GCM: {accessToken, pin}. Wird nie ausgeliefert.
+  credentialsCipher  String?
+  connectedById      String?
+  connectedAt        DateTime?
+  disconnectedAt     DateTime?
+  lastError          String?
+  lastErrorAt        DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  organization       Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status])
+}
+
+enum WaTemplateStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  PAUSED
+  DISABLED
+}
+
+model WaTemplate {
+  id              String           @id @default(cuid())
+  organizationId  String
+  /// Name bei Meta: ^[a-z0-9_]{1,100}$, je Version eindeutig (<basis>_v<N>).
+  name            String
+  baseName        String
+  version         Int              @default(1)
+  language        String           @default("de")
+  /// marketing | utility | authentication
+  category        String
+  /// first_message | followup | reminder | booking_confirmation | no_show | reactivation
+  purpose         String
+  /// Text mit benannten Variablen ({{vorname}} …).
+  body            String
+  variables       String[]
+  status          WaTemplateStatus @default(DRAFT)
+  externalId      String?
+  rejectionReason String?
+  submittedAt     DateTime?
+  syncedAt        DateTime?
+  syncAttempts    Int              @default(0)
+  createdById     String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, name, language])
+  @@index([organizationId, baseName])
+}
+
+enum WaAiState {
+  ACTIVE
+  PAUSED
+  STOPPED
+}
+
+enum WaConversationStatus {
+  OPEN
+  CLOSED
+}
+
+/// Ein WhatsApp-Gespräch. Je Rufnummer höchstens ein offenes (`openKey`).
+model WaConversation {
+  id                  String               @id @default(cuid())
+  organizationId      String
+  leadId              String?
+  contactId           String?
+  /// Rufnummer des Leads in E.164.
+  phone               String
+  /// „<organizationId>:<phone>“ solange offen und keine Simulation, sonst leer.
+  openKey             String?              @unique
+  connectionId        String?
+  setterVersionNo     Int?
+  aiState             WaAiState            @default(ACTIVE)
+  phase               String?
+  phaseHistory        Json?
+  humanOwnerId        String?
+  takenOverAt         DateTime?
+  lastInboundAt       DateTime?
+  lastMessageAt       DateTime?
+  lastMessagePreview  String?
+  lastOutboundAt      DateTime?
+  unreadCount         Int                  @default(0)
+  optOutAt            DateTime?
+  followupStep        Int                  @default(0)
+  awaitingReplySince  DateTime?
+  /// {frageKey: antwort} — im Chat erfasste Antworten.
+  collected           Json?
+  /// meta | google | okun | crm | inbound_whatsapp | manual | reactivation
+  source              String
+  /// [{id, start, end, label}] — gebucht wird nur daraus.
+  offeredSlots        Json?
+  handoverReason      String?
+  handoverSummary     Json?
+  rescheduleMeetingId String?
+  hotSince            DateTime?
+  hotReason           String?
+  isSimulation        Boolean              @default(false)
+  status              WaConversationStatus @default(OPEN)
+  closedAt            DateTime?
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+
+  organization        Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead                Lead?                @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  messages            WaMessage[]
+
+  @@index([organizationId, lastMessageAt])
+  @@index([organizationId, status, aiState])
+  @@index([organizationId, contactId])
+}
+
+enum WaDirection {
+  IN
+  OUT
+}
+
+enum WaMessageStatus {
+  QUEUED
+  SENDING
+  SENT
+  DELIVERED
+  READ
+  FAILED
+  CANCELLED
+  BLOCKED
+}
+
+model WaMessage {
+  id                String          @id @default(cuid())
+  organizationId    String
+  conversationId    String
+  direction         WaDirection
+  /// lead | ai | user | system
+  author            String
+  authorUserId      String?
+  body              String
+  templateId        String?
+  templateParams    String[]
+  /// text | template | media | booking
+  kind              String
+  /// first_message | followup | reply | manual | booking_confirmation | reminder | handover | inbound | no_show_followup | reactivation
+  purpose           String
+  meta              Json?
+  status            WaMessageStatus
+  blockReason       String?
+  error             String?
+  externalMessageId String?         @unique
+  idempotencyKey    String?
+  scheduledFor      DateTime?
+  sentAt            DateTime?
+  deliveredAt       DateTime?
+  readAt            DateTime?
+  isSimulation      Boolean         @default(false)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  organization      Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  conversation      WaConversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([conversationId, createdAt])
+  @@index([organizationId, status, scheduledFor])
+  @@index([organizationId, direction, sentAt])
+}
+
+/// Jede Webhook-Meldung genau einmal — ohne Nachrichteninhalt.
+model WaWebhookEvent {
+  id              String   @id @default(cuid())
+  provider        String
+  externalEventId String
+  organizationId  String?
+  eventType       String
+  /// received | processed | ignored
+  status          String
+  error           String?
+  createdAt       DateTime @default(now())
+
+  @@unique([provider, externalEventId])
+  @@index([createdAt])
+}
+
+enum CalendarProvider {
+  GOOGLE
+  MICROSOFT
+  SANDBOX
+}
+
+/// Kalender, in den der Setter Termine bucht.
+model CalendarConnection {
+  id                String             @id @default(cuid())
+  organizationId    String
+  provider          CalendarProvider
+  status            WaConnectionStatus @default(CONNECTED)
+  accountLabel      String?
+  calendarId        String?
+  calendarName      String?
+  /// AES-256-GCM: Refresh-Token. Wird nie ausgeliefert.
+  credentialsCipher String?
+  connectedById     String?
+  connectedAt       DateTime?
+  lastError         String?
+  lastErrorAt       DateTime?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status])
+}
+
+/// Einwilligungen eines Kontakts je Kanal (z. B. WhatsApp) — und ihr Widerruf.
+model ContactConsent {
+  id             String       @id @default(cuid())
+  organizationId String
+  contactId      String
+  channel        String
+  /// granted | revoked
+  status         String
+  text           String?
+  source         String?
+  grantedAt      DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact        Contact      @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@unique([contactId, channel])
+  @@index([organizationId, channel, status])
+}
+
+model SetterSimulationRun {
+  id             String       @id @default(cuid())
+  organizationId String
+  /// null = Entwurf, sonst freigegebene Version
+  versionNo      Int?
+  scenario       String
+  testLead       Json?
+  transcript     Json
+  outcome        Json?
+  rating         Int?
+  corrections    Json?
+  createdById    String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
+}
+
+model SetterReactivation {
+  id             String       @id @default(cuid())
+  organizationId String
+  /// not_reached | no_appointment | no_show
+  segment        String
+  minAgeDays     Int
+  maxLeads       Int
+  templateId     String
+  /// running | completed | cancelled
+  status         String
+  selected       Int          @default(0)
+  queued         Int          @default(0)
+  skipped        Json?
+  createdById    String?
+  createdAt      DateTime     @default(now())
+  finishedAt     DateTime?
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
+}
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  DONE
+  FAILED
+  CANCELLED
+}
+
+/// Einfache Job-Warteschlange in Postgres. `singletonKey` ist eindeutig,
+/// solange der Job wartet oder läuft — danach wird er geleert.
+model Job {
+  id             String    @id @default(cuid())
+  type           String
+  payload        Json
+  organizationId String?
+  runAt          DateTime  @default(now())
+  priority       Int       @default(0)
+  singletonKey   String?   @unique
+  status         JobStatus @default(PENDING)
+  attempts       Int       @default(0)
+  maxAttempts    Int       @default(5)
+  lockedUntil    DateTime?
+  lastError      String?
+  finishedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([status, runAt])
+  @@index([type, status])
+}
+
+/// Schalter für den ganzen Betrieb, z. B. `setter_global_stop` (Not-Aus).
+model PlatformFlag {
+  key         String   @id
+  enabled     Boolean  @default(false)
+  updatedById String?
+  updatedAt   DateTime @updatedAt
 }
