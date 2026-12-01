@@ -1,9 +1,8 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { prisma } from "@/lib/db";
-import { decryptSecret } from "@/lib/crypto";
-import { metaConfig } from "@/server/integrations/meta";
+import type { WaConnection } from "@/generated/prisma/client";
 import { GraphError, graphRequest } from "./graph";
+import { activeWaConnection, liveAdapterReady, waCredentials } from "./connections";
 
 /**
  * WhatsApp-Adapter des Setters — live (Cloud API) und Testmodus mit
@@ -11,17 +10,7 @@ import { GraphError, graphRequest } from "./graph";
  * nichts zu und meldet das überall sichtbar.
  */
 
-export type WaConnectionRecord = {
-  id: string;
-  organizationId: string;
-  mode: "LIVE" | "SANDBOX";
-  status: string;
-  phoneNumberId: string | null;
-  wabaId: string | null;
-  credentialsCipher: string | null;
-  displayPhoneNumber: string | null;
-  label: string | null;
-};
+export type WaConnectionRecord = WaConnection;
 
 export type SendOutcome =
   | { ok: true; externalMessageId: string }
@@ -48,28 +37,12 @@ export interface WhatsAppAdapter {
 
 /** Die Verbindung, über die der Setter sendet: live bevorzugt, sonst Testverbindung. */
 export async function resolveConnection(organizationId: string): Promise<WaConnectionRecord | null> {
-  const connections = await prisma.waConnection.findMany({
-    where: { organizationId, status: "CONNECTED" },
-    orderBy: { connectedAt: "desc" },
-    select: {
-      id: true,
-      organizationId: true,
-      mode: true,
-      status: true,
-      phoneNumberId: true,
-      wabaId: true,
-      credentialsCipher: true,
-      displayPhoneNumber: true,
-      label: true,
-    },
-  });
-  return connections.find((connection) => connection.mode === "LIVE") ?? connections[0] ?? null;
+  return activeWaConnection(organizationId);
 }
 
 /** Live nur, wenn Zugangsdaten, Rufnummer und App-Geheimnis da sind. */
 export function adapterReady(connection: WaConnectionRecord): boolean {
-  if (connection.mode === "SANDBOX") return true;
-  return Boolean(connection.credentialsCipher && connection.phoneNumberId && metaConfig().appSecret);
+  return connection.mode === "SANDBOX" || liveAdapterReady(connection);
 }
 
 export function adapterFor(connection: WaConnectionRecord): WhatsAppAdapter {
@@ -102,12 +75,7 @@ function sandboxId(key: string): string {
 /* ── Live (Cloud API) ──────────────────────────────────────────────────── */
 
 function liveAdapter(connection: WaConnectionRecord): WhatsAppAdapter {
-  const token = () => {
-    if (!connection.credentialsCipher) throw new Error("Keine Zugangsdaten für diese WhatsApp-Verbindung.");
-    const credentials = JSON.parse(decryptSecret(connection.credentialsCipher)) as { accessToken?: string };
-    if (!credentials.accessToken) throw new Error("Keine Zugangsdaten für diese WhatsApp-Verbindung.");
-    return credentials.accessToken;
-  };
+  const token = () => waCredentials(connection).accessToken;
   const toNumber = (phone: string) => phone.replace(/\D/g, "");
 
   async function send(body: Record<string, unknown>): Promise<SendOutcome> {
