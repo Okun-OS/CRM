@@ -9,7 +9,8 @@ import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/misc";
 import { LeadsSubnav } from "../leads-subnav";
-import { SetterView, SETTER_TABS, type SetterTab } from "./setter-view";
+import { SetterView } from "./setter-view";
+import { SETTER_TABS, type SetterTab } from "./tabs";
 
 export const metadata: Metadata = { title: "WhatsApp-Setter" };
 export const dynamic = "force-dynamic";

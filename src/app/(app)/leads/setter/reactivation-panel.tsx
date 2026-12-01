@@ -11,7 +11,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Checkbox, Field, Select } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { NumberField } from "./editors";
-import { errorText } from "./setter-view";
+import { errorText } from "./client-utils";
 import type { SetterTemplate } from "./types";
 
 type Preview = { considered: number; selected: number; skipped: Partial<Record<ReactivationSkipReason, number>>; sample: { id: string; name: string }[] };

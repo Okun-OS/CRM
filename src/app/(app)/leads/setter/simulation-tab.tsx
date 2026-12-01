@@ -12,7 +12,7 @@ import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
-import { errorText } from "./setter-view";
+import { errorText } from "./client-utils";
 import type { DraftApi, SetterOverview, SimulationRun } from "./types";
 
 const STATE_LABELS: Record<string, { label: string; tone: "success" | "warning" | "danger" | "brand" }> = {

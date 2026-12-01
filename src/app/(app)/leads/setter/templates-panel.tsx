@@ -11,7 +11,7 @@ import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ConfirmDialog, Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
-import { errorText } from "./setter-view";
+import { errorText } from "./client-utils";
 import type { SetterTemplate } from "./types";
 
 const STATUS_TONE: Record<string, "neutral" | "warning" | "success" | "danger"> = {

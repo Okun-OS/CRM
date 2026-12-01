@@ -18,7 +18,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Tabs } from "@/components/ui/misc";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
-import { errorText } from "./setter-view";
+import { errorText } from "./client-utils";
 import type { ConversationDetail, ConversationList, Member, SetterOverview } from "./types";
 
 const FILTERS = [

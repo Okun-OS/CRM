@@ -3,7 +3,8 @@
 import * as React from "react";
 import Link from "next/link";
 import { AlertTriangle, FlaskConical, PauseCircle, PlayCircle, Save, Undo2 } from "lucide-react";
-import { api, ApiError } from "@/lib/api-client";
+import { api } from "@/lib/api-client";
+import { errorText } from "./client-utils";
 import type { SetterDefinition } from "@/lib/setter/definition";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,15 +16,8 @@ import { SimulationTab } from "./simulation-tab";
 import { FlowsTab } from "./flows-tab";
 import { KnowledgeTab } from "./knowledge-tab";
 import { SettingsTab } from "./settings-tab";
+import { SETTER_TABS, type SetterTab } from "./tabs";
 
-export const SETTER_TABS = [
-  { key: "conversations", label: "Gespräche" },
-  { key: "simulation", label: "Simulation & Training" },
-  { key: "flows", label: "Abläufe & Automatisierung" },
-  { key: "knowledge", label: "Wissen & Inhalte" },
-  { key: "settings", label: "Einstellungen" },
-] as const;
-export type SetterTab = (typeof SETTER_TABS)[number]["key"];
 
 const STATUS: Record<string, { label: string; tone: "success" | "warning" | "neutral" }> = {
   ACTIVE: { label: "Aktiv", tone: "success" },
@@ -31,9 +25,6 @@ const STATUS: Record<string, { label: string; tone: "success" | "warning" | "neu
   DRAFT: { label: "Nicht aktiv", tone: "neutral" },
 };
 
-export function errorText(error: unknown): string {
-  return error instanceof ApiError ? error.message : "Es ist ein unerwarteter Fehler aufgetreten.";
-}
 
 export function SetterView(props: {
   initialTab: SetterTab;
