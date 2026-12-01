@@ -145,8 +145,13 @@ export async function submitTemplate(ctx: ActorContext, id: string) {
     where: { id: template.id },
     data: { status: "SUBMITTED", submittedAt: new Date(), rejectionReason: null, syncAttempts: 0 },
   });
-  await enqueue("setter.templateSubmit", { templateId: template.id }, { maxAttempts: 5, singletonKey: `wa-tpl-submit:${template.id}`, organizationId: ctx.organizationId });
   await writeAudit(ctx, { action: "setter.template_submitted", entityType: "WaTemplate", entityId: template.id, after: { name: template.name } });
+  if (connection.mode === "SANDBOX") {
+    // Testverbindung: kein externer Aufruf — gleich durchlaufen lassen, statt auf den Worker zu warten.
+    await templateSubmitJob({ templateId: template.id }, { attempts: 1, maxAttempts: 1 });
+    return present(await prisma.waTemplate.findUniqueOrThrow({ where: { id: template.id } }));
+  }
+  await enqueue("setter.templateSubmit", { templateId: template.id }, { maxAttempts: 5, singletonKey: `wa-tpl-submit:${template.id}`, organizationId: ctx.organizationId });
   return present(updated);
 }
 

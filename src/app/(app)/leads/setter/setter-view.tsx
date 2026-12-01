@@ -120,7 +120,7 @@ export function SetterView(props: {
   const sandbox = !overview.connection || overview.connection.mode === "SANDBOX";
 
   return (
-    <div className="space-y-4 pb-20">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3 rounded-lg border border-ink-200/80 bg-white px-4 py-3 shadow-card">
         <Badge tone={status.tone} dot>
           {status.label}
@@ -199,18 +199,14 @@ export function SetterView(props: {
       ) : null}
 
       {dirty && canManage ? (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-ink-200 bg-white/95 px-4 py-3 shadow-[0_-4px_12px_rgba(0,0,0,0.04)] backdrop-blur">
-          <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-3">
-            <span className="text-sm text-ink-700">Ungespeicherte Änderungen am Entwurf — sie wirken erst nach der Freigabe.</span>
-            <div className="ml-auto flex gap-2">
-              <Button size="sm" variant="ghost" icon={<Undo2 className="h-4 w-4" />} onClick={() => setDraft(structuredClone(overview.draft))} disabled={saving}>
-                Verwerfen
-              </Button>
-              <Button size="sm" variant="primary" icon={<Save className="h-4 w-4" />} loading={saving} onClick={() => void saveDraft()}>
-                Entwurf speichern
-              </Button>
-            </div>
-          </div>
+        <div className="sticky bottom-3 z-20 flex flex-wrap items-center gap-3 rounded-lg border border-brand-200 bg-white/95 px-4 py-3 shadow-lg backdrop-blur">
+          <Button size="sm" variant="primary" icon={<Save className="h-4 w-4" />} loading={saving} onClick={() => void saveDraft()}>
+            Entwurf speichern
+          </Button>
+          <Button size="sm" variant="ghost" icon={<Undo2 className="h-4 w-4" />} onClick={() => setDraft(structuredClone(overview.draft))} disabled={saving}>
+            Verwerfen
+          </Button>
+          <span className="text-sm text-ink-600">Ungespeicherte Änderungen – sie wirken erst nach der Freigabe.</span>
         </div>
       ) : null}
     </div>
