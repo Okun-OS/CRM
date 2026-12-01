@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { Prisma } from "@/generated/prisma/client";
 import type { NotificationType } from "@/generated/prisma/enums";
 import { prisma } from "@/lib/db";
 import type { ActorContext } from "@/lib/context";
@@ -34,6 +35,8 @@ export async function notify(
     entityType?: string;
     entityId?: string;
     event?: NotificationEventKey | NotificationEventKey[];
+    /** Gegen Mehrfachmeldungen: derselbe Schlüssel erreicht dieselbe Person nur einmal. */
+    dedupeKey?: string;
   },
 ): Promise<void> {
   try {
@@ -42,19 +45,34 @@ export async function notify(
       ? await channelsFor(ctx.organizationId, input.userId, event)
       : await activeMember(ctx.organizationId, input.userId).then((active) => ({ inApp: active, push: false, email: false }));
 
-    if (channels.inApp) {
-      await prisma.notification.create({
-        data: {
-          organizationId: ctx.organizationId,
-          userId: input.userId,
-          type: input.type,
-          title: input.title,
-          body: input.body,
-          link: input.link,
-          entityType: input.entityType,
-          entityId: input.entityId,
-        },
+    if (input.dedupeKey) {
+      const seen = await prisma.notification.findFirst({
+        where: { organizationId: ctx.organizationId, userId: input.userId, dedupeKey: input.dedupeKey },
+        select: { id: true },
       });
+      if (seen) return;
+    }
+
+    if (channels.inApp) {
+      try {
+        await prisma.notification.create({
+          data: {
+            organizationId: ctx.organizationId,
+            userId: input.userId,
+            type: input.type,
+            title: input.title,
+            body: input.body,
+            link: input.link,
+            entityType: input.entityType,
+            entityId: input.entityId,
+            dedupeKey: input.dedupeKey,
+          },
+        });
+      } catch (error) {
+        // Gleichzeitig schon gemeldet (dedupeKey) — dann nicht noch einmal pushen.
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return;
+        throw error;
+      }
     }
 
     if (channels.push) {
