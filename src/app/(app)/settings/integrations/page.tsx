@@ -12,6 +12,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/misc";
 import { IntegrationsView } from "./integrations-view";
+import { WhatsAppCard } from "./whatsapp/whatsapp-card";
 
 export const metadata: Metadata = { title: "Integrationen" };
 export const dynamic = "force-dynamic";
@@ -51,6 +52,7 @@ export default async function IntegrationsPage() {
           select: { pageName: true, isActive: true, lastLeadAt: true, lastError: true },
         })}
       />
+      <WhatsAppCard organizationId={actor.organizationId} />
       <IntegrationsView initial={await listConnections(actor)} />
     </div>
   );

@@ -19,6 +19,9 @@ const csp = [
   "form-action 'self'",
 ].join("; ");
 
+/** Setzt CSP und Referrer-Policy selbst (Leitfaden §11.2) — siehe src/server/setter/whatsapp/signup-page.ts. */
+const SELF_POLICED_PATH = "/api/integrations/whatsapp/signup";
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   // Tests and e2e specs are type-checked separately (pnpm typecheck).
@@ -30,14 +33,22 @@ const nextConfig: NextConfig = {
       {
         source: "/:path*",
         headers: [
-          { key: "Content-Security-Policy", value: csp },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "X-Frame-Options", value: "DENY" },
-          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
           ...(isProd
             ? [{ key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" }]
             : []),
+        ],
+      },
+      {
+        // Überall außer der Signup-Seite für WhatsApp: Die setzt eigene CSP (Nonce,
+        // Facebook-SDK) und Referrer-Policy. Next verwirft Header eines Route-Handlers,
+        // die hier schon gesetzt sind — darum ist der Pfad ausgenommen.
+        source: `/:path((?!${SELF_POLICED_PATH.slice(1)}$).*)`,
+        headers: [
+          { key: "Content-Security-Policy", value: csp },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
         ],
       },
     ];
