@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Copy, ExternalLink, FlaskConical, MessageCircle, Trash2, X, XCircle } from "lucide-react";
+import { CheckCircle2, Copy, ExternalLink, FlaskConical, KeyRound, MessageCircle, Trash2, X, XCircle } from "lucide-react";
 import { api, ApiError } from "@/lib/api-client";
 import { formatDateTime as formatDateTimeNow } from "@/lib/format";
 import {
@@ -16,6 +16,7 @@ import { useHydrated } from "@/components/ui/use-hydrated";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { Field, Input } from "@/components/ui/field";
 import { ConfirmDialog } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 
@@ -96,6 +97,7 @@ export function WhatsAppView({ initial, result }: { initial: Overview; result: R
     <div className="space-y-5">
       {banner ? <ResultBanner result={banner} onDismiss={dismissBanner} /> : null}
       <ConnectionCard overview={overview} onChanged={reload} />
+      {overview.canManage ? <OwnNumberCard onChanged={reload} /> : null}
       <NoticeCard />
       <SetupCard overview={overview} onCopy={copy} />
       <FormerConnections connections={overview.connections.filter((entry) => entry.mode === "LIVE" && entry.status === "DISCONNECTED")} />
@@ -273,6 +275,120 @@ function ConnectionCard({ overview, onChanged }: { overview: Overview; onChanged
         description="Ohne Live-Nummer kann der Setter danach keine Nachrichten mehr – auch keine simulierten – verschicken."
         confirmLabel="Entfernen"
       />
+    </Card>
+  );
+}
+
+type OwnNumberResult = { ok: true; connectionId: string | null; hints: string[] } | { ok: false; reason: string; message: string };
+
+/**
+ * Für das Unternehmen, dem die Meta-App gehört: Meta lässt es im Embedded
+ * Signup nicht auswählen („This Meta Business Account owns the app“). Es
+ * verbindet seine Nummer hier direkt mit IDs und dauerhaftem Zugriffsschlüssel.
+ */
+function OwnNumberCard({ onChanged }: { onChanged: () => Promise<void> }) {
+  const toast = useToast();
+  const [open, setOpen] = React.useState(false);
+  const [form, setForm] = React.useState({ wabaId: "", phoneNumberId: "", accessToken: "", pin: "" });
+  const [busy, setBusy] = React.useState(false);
+  const [outcome, setOutcome] = React.useState<OwnNumberResult | null>(null);
+  const set = (key: keyof typeof form) => (event: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [key]: event.target.value });
+
+  async function submit() {
+    setBusy(true);
+    setOutcome(null);
+    try {
+      const result = await api.post<OwnNumberResult>("/api/v1/settings/setter/whatsapp/own-number", form);
+      setOutcome(result);
+      if (result.ok) {
+        toast.success("WhatsApp-Nummer verbunden");
+        setForm({ wabaId: "", phoneNumberId: "", accessToken: "", pin: "" });
+        await onChanged();
+      }
+    } catch (cause) {
+      setOutcome({ ok: false, reason: "error", message: cause instanceof ApiError ? cause.message : "Die Verbindung ist fehlgeschlagen." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader
+        title="Eigene Nummer direkt verbinden"
+        description="Für das Unternehmen, dem die Meta-App gehört. Meta lässt es im Fenster „WhatsApp Business verbinden“ nicht auswählen („This Meta Business Account owns the app“)."
+        action={
+          open ? null : (
+            <Button size="sm" icon={<KeyRound className="h-3.5 w-3.5" />} onClick={() => setOpen(true)}>
+              Direkt verbinden
+            </Button>
+          )
+        }
+      />
+      {open ? (
+        <CardBody className="space-y-4">
+          <div className="space-y-2 rounded-lg bg-ink-50 px-4 py-3 text-xs text-ink-700">
+            <p className="font-medium text-ink-900">So finden Sie die Werte (developers.facebook.com → Ihre App → WhatsApp):</p>
+            <ol className="list-decimal space-y-1 pl-4">
+              <li>
+                Unter „Produktionseinrichtung“ die eigene Rufnummer hinzufügen und per SMS oder Anruf bestätigen (die Nummer darf nicht mehr in der
+                WhatsApp-App laufen). Fragt Meta nach einer 6-stelligen PIN, diese unten mit eintragen.
+              </li>
+              <li>
+                Bei „Nachricht senden“ unter „Von“ die Nummer auswählen – darunter stehen die <strong>Telefonnummer-ID</strong> und die{" "}
+                <strong>WhatsApp-Unternehmenskonto-ID</strong>.
+              </li>
+              <li>
+                Dort „Token generieren“ (dauerhafter Zugriffsschlüssel) – oder im Business-Manager einen Systemnutzer anlegen, ihm App und WhatsApp-Konto
+                zuweisen und einen Schlüssel mit Ablauf „Nie“ und den Berechtigungen whatsapp_business_management und whatsapp_business_messaging erzeugen.
+              </li>
+            </ol>
+            <p>Der Schlüssel gehört nur in dieses Feld: Er wird geprüft, verschlüsselt gespeichert und nie wieder angezeigt.</p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="WhatsApp-Unternehmenskonto-ID" htmlFor="own-waba-id" required>
+              <Input id="own-waba-id" inputMode="numeric" autoComplete="off" value={form.wabaId} onChange={set("wabaId")} placeholder="z. B. 102345678901234" />
+            </Field>
+            <Field label="Telefonnummer-ID" htmlFor="own-phone-id" required>
+              <Input id="own-phone-id" inputMode="numeric" autoComplete="off" value={form.phoneNumberId} onChange={set("phoneNumberId")} placeholder="z. B. 109876543210987" />
+            </Field>
+          </div>
+          <Field label="Dauerhafter Zugriffsschlüssel" htmlFor="own-token" required hint="Beginnt meist mit „EAA…“. Wird nur verschlüsselt gespeichert.">
+            <Input id="own-token" type="password" autoComplete="off" spellCheck={false} value={form.accessToken} onChange={set("accessToken")} />
+          </Field>
+          <Field label="Zwei-Schritt-PIN (optional)" htmlFor="own-pin" hint="Nur nötig, wenn Meta beim Registrieren der Nummer eine 6-stellige PIN verlangt hat.">
+            <Input id="own-pin" inputMode="numeric" autoComplete="off" maxLength={6} className="max-w-[160px]" value={form.pin} onChange={set("pin")} />
+          </Field>
+          {outcome && !outcome.ok ? (
+            <p className="flex items-start gap-2 rounded-lg border border-danger-500/30 bg-danger-50 px-3 py-2 text-sm text-danger-700" role="alert">
+              <XCircle className="mt-0.5 h-4 w-4 shrink-0" /> {outcome.message}
+            </p>
+          ) : null}
+          {outcome && outcome.ok ? (
+            <div className="space-y-1 rounded-lg border border-success-500/30 bg-success-50 px-3 py-2 text-sm text-success-700">
+              <p className="flex items-center gap-2 font-medium">
+                <CheckCircle2 className="h-4 w-4" /> Verbunden – die Nummer steht oben unter „WhatsApp-Verbindung“.
+              </p>
+              {outcome.hints.map((hint) => (
+                <p key={hint} className="text-xs text-warning-700">{hint}</p>
+              ))}
+            </div>
+          ) : null}
+          <div className="flex gap-2">
+            <Button
+              variant="primary"
+              loading={busy}
+              disabled={!form.wabaId.trim() || !form.phoneNumberId.trim() || !form.accessToken.trim()}
+              onClick={() => void submit()}
+            >
+              Prüfen und verbinden
+            </Button>
+            <Button variant="ghost" disabled={busy} onClick={() => setOpen(false)}>
+              Schließen
+            </Button>
+          </div>
+        </CardBody>
+      ) : null}
     </Card>
   );
 }

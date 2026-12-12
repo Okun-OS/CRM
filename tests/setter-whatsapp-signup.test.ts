@@ -21,6 +21,7 @@ vi.mock("next/headers", () => ({
 import {
   activeWaConnection,
   completeWhatsAppSignup,
+  connectOwnNumber,
   createSandboxConnection,
   disconnectWaConnection,
   getWhatsAppSettings,
@@ -31,6 +32,7 @@ import {
 import { createSignupState, verifySignupState } from "@/server/setter/whatsapp/signup-state";
 import { GET as signupPage, POST as signupSubmit } from "@/app/api/integrations/whatsapp/signup/route";
 import { GET as signupStart } from "@/app/api/integrations/whatsapp/signup/start/route";
+import { POST as ownNumberRoute } from "@/app/api/v1/settings/setter/whatsapp/own-number/route";
 import nextConfig from "../next.config";
 import { addMember, createTestOrganization } from "./setup/factories";
 
@@ -69,6 +71,8 @@ type Fake = {
   businessVerification: string;
   registerFails: boolean;
   unsubscribeStatus: number;
+  /** Ablauf des Tokens in Sekunden seit 1970; 0 = läuft nie ab. */
+  expiresAt: number;
 };
 
 type Call = { method: string; path: string; url: URL; body: string; authorization: string | null };
@@ -109,6 +113,7 @@ function freshAccount(): Fake {
     businessVerification: "verified",
     registerFails: false,
     unsubscribeStatus: 200,
+    expiresAt: 0,
   };
 }
 
@@ -143,6 +148,7 @@ beforeEach(() => {
         data: {
           app_id: APP_ID,
           is_valid: url.searchParams.get("input_token") === fake.token,
+          expires_at: fake.expiresAt,
           scopes: fake.scopes,
           granular_scopes: [
             { scope: "whatsapp_business_management", target_ids: fake.granted },
@@ -442,6 +448,110 @@ describe("Embedded Signup: Abschluss auf dem Server", () => {
     const reloaded = await prisma.waConnection.findUniqueOrThrow({ where: { id: connection.id } });
     expect(reloaded).toMatchObject({ status: "CONNECTED", disconnectedAt: null });
     expect(waCredentials(reloaded).accessToken).toBe(fake.token);
+  });
+});
+
+describe("Eigene Nummer direkt verbinden (Unternehmen, dem die App gehört)", () => {
+  const ownInput = (overrides: Partial<{ wabaId: string; phoneNumberId: string; accessToken: string; pin: string }> = {}) => ({
+    wabaId: fake.wabaId,
+    phoneNumberId: fake.numbers[0].id,
+    accessToken: fake.token,
+    ...overrides,
+  });
+
+  it("prüft den Schlüssel, registriert die Nummer und speichert alles verschlüsselt — ohne Code-Tausch", async () => {
+    const { ctx } = await createTestOrganization();
+    const result = await connectOwnNumber(ctx, ownInput());
+    expect(result).toMatchObject({ ok: true, hints: [] });
+    const connection = await prisma.waConnection.findUniqueOrThrow({ where: { phoneNumberId: fake.numbers[0].id } });
+    expect(connection).toMatchObject({ organizationId: ctx.organizationId, mode: "LIVE", status: "CONNECTED", wabaId: fake.wabaId, numberStatus: "CONNECTED", lastError: null });
+    expect(connection.credentialsCipher).not.toContain(fake.token);
+    const register = called("POST", `${fake.numbers[0].id}/register`);
+    expect(register).toHaveLength(1);
+    const { pin } = JSON.parse(register[0].body) as { pin: string };
+    expect(waCredentials(connection)).toEqual({ accessToken: fake.token, pin });
+    expect(called("GET", "oauth/access_token")).toHaveLength(0);
+    expect(called("POST", `${fake.wabaId}/subscribed_apps`)).toHaveLength(1);
+    expect(liveAdapterReady(connection)).toBe(true);
+    const audit = await prisma.auditLog.findFirst({ where: { organizationId: ctx.organizationId, action: "integration.connected" } });
+    expect(JSON.stringify(audit)).toContain("manual");
+    expect(JSON.stringify(audit)).not.toContain(fake.token);
+  });
+
+  it("nimmt eine bei Meta gesetzte PIN und registriert schon verbundene Nummern nicht erneut", async () => {
+    const withPin = await createTestOrganization();
+    expect(await connectOwnNumber(withPin.ctx, ownInput({ pin: "246810" }))).toMatchObject({ ok: true });
+    expect(JSON.parse(called("POST", `${fake.numbers[0].id}/register`)[0].body)).toMatchObject({ pin: "246810" });
+
+    fake = freshAccount();
+    fake.numbers[0].status = "CONNECTED";
+    calls = [];
+    const registered = await createTestOrganization();
+    expect(await connectOwnNumber(registered.ctx, ownInput())).toMatchObject({ ok: true });
+    expect(called("POST", `${fake.numbers[0].id}/register`)).toHaveLength(0);
+  });
+
+  it("akzeptiert Systemnutzer-Schlüssel ohne ausdrückliche WABA-Liste", async () => {
+    fake.granted = [];
+    const { ctx } = await createTestOrganization();
+    expect(await connectOwnNumber(ctx, ownInput())).toMatchObject({ ok: true });
+  });
+
+  it("lehnt ungültige, ablaufende und unvollständige Schlüssel mit klarer Meldung ab — ohne etwas bei Meta zu ändern", async () => {
+    const { ctx } = await createTestOrganization();
+    const invalid = await connectOwnNumber(ctx, ownInput({ accessToken: "EAA-falscher-schluessel-0000000" }));
+    expect(invalid).toMatchObject({ ok: false, reason: "permission" });
+    if (invalid.ok) throw new Error("erwartet: Fehler");
+    expect(invalid.message).toMatch(/ungültig oder abgelaufen/);
+
+    fake.expiresAt = Math.floor(Date.now() / 1000) + 86_400;
+    const expiring = await connectOwnNumber(ctx, ownInput());
+    if (expiring.ok) throw new Error("erwartet: Fehler");
+    expect(expiring.message).toMatch(/läuft am .* ab/);
+    fake.expiresAt = 0;
+
+    fake.scopes = ["whatsapp_business_management"];
+    const scopes = await connectOwnNumber(ctx, ownInput());
+    if (scopes.ok) throw new Error("erwartet: Fehler");
+    expect(scopes.message).toMatch(/whatsapp_business_messaging/);
+
+    expect(calls.some((call) => call.method === "POST")).toBe(false);
+    expect(await prisma.waConnection.count({ where: { organizationId: ctx.organizationId } })).toBe(0);
+  });
+
+  it("meldet eine Telefonnummer-ID, die nicht zum WhatsApp-Konto gehört", async () => {
+    const { ctx } = await createTestOrganization();
+    const result = await connectOwnNumber(ctx, ownInput({ phoneNumberId: digits() }));
+    if (result.ok) throw new Error("erwartet: Fehler");
+    expect(result.reason).toBe("waba_mismatch");
+    expect(result.message).toMatch(/gehört nicht zu dieser WhatsApp-Konto-ID/);
+    expect(calls.some((call) => call.method === "POST")).toBe(false);
+  });
+
+  it("prüft die Eingaben und verlangt das Recht, den Setter zu verwalten", async () => {
+    const { ctx } = await createTestOrganization();
+    await expect(connectOwnNumber(ctx, ownInput({ wabaId: "abc" }))).rejects.toThrow();
+    await expect(connectOwnNumber(ctx, ownInput({ accessToken: "EAA mit leerzeichen 1234567890" }))).rejects.toThrow();
+    const sales = await createTestOrganization({ role: "SALES" });
+    await expect(connectOwnNumber(sales.ctx, ownInput())).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("verbindet über die API mit Sitzung und CSRF und gibt den Schlüssel nie zurück", async () => {
+    const { ctx } = await createTestOrganization();
+    const { csrf } = await login(ctx);
+    const response = await ownNumberRoute(
+      new NextRequest("http://localhost:3000/api/v1/settings/setter/whatsapp/own-number", {
+        method: "POST",
+        body: JSON.stringify(ownInput()),
+        headers: { "content-type": "application/json", origin: "http://localhost:3000", "x-okun-csrf": csrf },
+      }),
+      { params: Promise.resolve({}) },
+    );
+    const text = await response.text();
+    expect(response.status).toBe(200);
+    expect(JSON.parse(text)).toMatchObject({ data: { ok: true } });
+    expect(text).not.toContain(fake.token);
   });
 });
 

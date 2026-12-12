@@ -57,6 +57,8 @@ export async function exchangeSignupCode(code: string, app: AppCredentials): Pro
 export type TokenInfo = {
   isValid: boolean;
   appId: string | null;
+  /** Ablauf; null = läuft nie ab (Systemnutzer mit Ablauf „Nie“). */
+  expiresAt: Date | null;
   scopes: string[];
   /** Je Berechtigung die freigegebenen Objekte (bei WhatsApp: WABA-IDs). */
   granularScopes: { scope: string; targetIds: string[] }[];
@@ -68,6 +70,7 @@ export async function debugAccessToken(token: string, app: AppCredentials): Prom
     data?: {
       is_valid?: unknown;
       app_id?: unknown;
+      expires_at?: unknown;
       scopes?: unknown;
       granular_scopes?: unknown;
     };
@@ -78,6 +81,7 @@ export async function debugAccessToken(token: string, app: AppCredentials): Prom
   return {
     isValid: data.is_valid === true,
     appId: typeof data.app_id === "string" || typeof data.app_id === "number" ? String(data.app_id) : null,
+    expiresAt: typeof data.expires_at === "number" && data.expires_at > 0 ? new Date(data.expires_at * 1000) : null,
     scopes: strings(data.scopes),
     granularScopes: granular
       .filter((entry): entry is { scope: string; target_ids?: unknown } => Boolean(entry) && typeof entry.scope === "string")

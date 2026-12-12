@@ -481,6 +481,27 @@ async function redeemSignupCode(
   const wabaId = data.wabaId || (granted.length === 1 ? granted[0] : null);
   if (!wabaId || !GRAPH_ID.test(wabaId) || !granted.includes(wabaId)) return failure(ctx, "waba_mismatch", "waba_not_granted");
 
+  return attachAccount(ctx, { token, wabaId, phoneNumberId: data.phoneNumberId ?? null, pin: null, via: "embedded_signup" });
+}
+
+type AttachInput = {
+  token: string;
+  wabaId: string;
+  /** null: nur erlaubt, wenn das WABA genau eine Nummer hat. */
+  phoneNumberId: string | null;
+  /** Bekannte Zwei-Schritt-PIN; sonst wird beim Registrieren eine zufällige gesetzt. */
+  pin: string | null;
+  via: "embedded_signup" | "manual";
+};
+
+/**
+ * Gemeinsamer Abschluss beider Wege (Embedded Signup und direkt verbundene
+ * eigene Nummer): WABA und Nummer prüfen, Webhooks abonnieren, Nummer
+ * registrieren, verschlüsselt speichern.
+ */
+async function attachAccount(ctx: ActorContext, input: AttachInput): Promise<WhatsAppSignupResult> {
+  const { token, wabaId } = input;
+
   // 4. WABA
   let waba: WabaInfo;
   try {
@@ -501,7 +522,7 @@ async function redeemSignupCode(
   } catch (error) {
     return graphFailure(ctx, error, "phone_numbers");
   }
-  const phoneNumberId = data.phoneNumberId || (numbers.length === 1 ? numbers[0].id : null);
+  const phoneNumberId = input.phoneNumberId || (numbers.length === 1 ? numbers[0].id : null);
   const number = phoneNumberId && GRAPH_ID.test(phoneNumberId) ? numbers.find((entry) => entry.id === phoneNumberId) : undefined;
   if (!number) return failure(ctx, "waba_mismatch", "phone_not_in_waba");
 
@@ -522,7 +543,7 @@ async function redeemSignupCode(
   let numberStatus = number.status ?? null;
   let registerError: string | null = null;
   if (number.status !== "CONNECTED") {
-    const candidate = randomPin();
+    const candidate = input.pin ?? randomPin();
     try {
       await graphRequest({
         method: "POST",
@@ -561,7 +582,7 @@ async function redeemSignupCode(
     nameStatus: number.name_status ?? null,
     numberStatus,
     businessVerified,
-    credentialsCipher: encryptSecret(JSON.stringify({ accessToken: token, pin })),
+    credentialsCipher: encryptSecret(JSON.stringify({ accessToken: token, pin: pin ?? input.pin })),
     connectedById: ctx.userId,
     connectedAt: now,
     disconnectedAt: null,
@@ -600,7 +621,93 @@ async function redeemSignupCode(
       verifiedName: connection.verifiedName,
       registered: numberStatus === "CONNECTED",
       businessVerified,
+      via: input.via,
     },
   });
   return { ok: true, connectionId: connection.id, hints, duplicate: false };
+}
+
+// ─── Eigene Nummer direkt verbinden ────────────────────────────────────────
+
+/**
+ * Für das Unternehmen, dem die Meta-App selbst gehört: Meta lässt es im
+ * Embedded Signup nicht auswählen („This Meta Business Account owns the app“).
+ * Es verbindet seine Nummer deshalb mit einem Systemnutzer-Zugriffsschlüssel,
+ * der WhatsApp-Konto-ID und der Telefonnummer-ID. Der Schlüssel wird genauso
+ * geprüft und verschlüsselt gespeichert wie beim Embedded Signup.
+ */
+export const ownNumberSchema = z.object({
+  wabaId: z.string().trim().regex(/^\d{5,32}$/, "Die WhatsApp-Konto-ID besteht nur aus Ziffern."),
+  phoneNumberId: z.string().trim().regex(/^\d{5,32}$/, "Die Telefonnummer-ID besteht nur aus Ziffern."),
+  accessToken: z
+    .string()
+    .trim()
+    .min(20, "Der Zugriffsschlüssel ist zu kurz – bitte vollständig einfügen.")
+    .max(2048)
+    .refine((value) => !/\s/.test(value), "Der Zugriffsschlüssel enthält Leerzeichen – bitte ohne Leerzeichen einfügen."),
+  pin: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "Die PIN hat genau 6 Ziffern.")
+    .optional()
+    .or(z.literal("").transform(() => undefined)),
+});
+
+const OWN_NUMBER_TEXTS = {
+  not_configured: "Auf dem Server fehlen META_APP_ID oder META_APP_SECRET.",
+  token_invalid: "Der Zugriffsschlüssel ist ungültig oder abgelaufen. Bitte einen neuen Systemnutzer-Schlüssel erzeugen und einfügen.",
+  token_other_app: "Der Zugriffsschlüssel gehört zu einer anderen Meta-App. Bitte den Schlüssel für die App erzeugen, die das CRM verwendet.",
+  waba_mismatch:
+    "Die Telefonnummer-ID gehört nicht zu dieser WhatsApp-Konto-ID, oder der Systemnutzer hat auf dieses WhatsApp-Konto keinen Zugriff. Bitte beide IDs prüfen und dem Systemnutzer das WhatsApp-Konto zuweisen.",
+  permission:
+    "Meta verweigert den Zugriff. Bitte dem Systemnutzer das WhatsApp-Konto (volle Kontrolle) und die App zuweisen und den Schlüssel mit whatsapp_business_management und whatsapp_business_messaging erzeugen.",
+  exchange: "Meta war nicht erreichbar oder hat einen Fehler gemeldet. Bitte in ein paar Minuten erneut versuchen.",
+  taken: SIGNUP_FAILURES.taken,
+} as const;
+
+function ownNumberFailure(ctx: ActorContext, reason: WhatsAppSignupFailure, message: string, detail?: unknown): WhatsAppSignupResult {
+  logWarn("whatsapp.own_number_failed", { organizationId: ctx.organizationId, userId: ctx.userId, reason, detail: detail instanceof Error ? detail.message : detail });
+  return { ok: false, reason, message };
+}
+
+export async function connectOwnNumber(ctx: ActorContext, input: z.input<typeof ownNumberSchema>): Promise<WhatsAppSignupResult> {
+  assertPermission(ctx, "setter.manage");
+  const data = ownNumberSchema.parse(input);
+  const { appId, appSecret } = waSignupConfig();
+  if (!appId || !appSecret) return ownNumberFailure(ctx, "not_configured", OWN_NUMBER_TEXTS.not_configured);
+
+  let info: TokenInfo;
+  try {
+    info = await debugAccessToken(data.accessToken, { appId, appSecret });
+  } catch (error) {
+    if (!(error instanceof GraphError)) throw error;
+    return ownNumberFailure(ctx, "exchange", OWN_NUMBER_TEXTS.exchange, `debug_token: ${error.message}`);
+  }
+  if (!info.isValid) return ownNumberFailure(ctx, "permission", OWN_NUMBER_TEXTS.token_invalid, "token_invalid");
+  if (info.appId !== null && info.appId !== appId) return ownNumberFailure(ctx, "permission", OWN_NUMBER_TEXTS.token_other_app, "token_other_app");
+  const missingScopes = WA_REQUIRED_SCOPES.filter((name) => !info.scopes.includes(name));
+  if (missingScopes.length > 0) {
+    return ownNumberFailure(
+      ctx,
+      "permission",
+      `Dem Zugriffsschlüssel fehlen Berechtigungen: ${missingScopes.join(", ")}. Beim Erzeugen des Schlüssels bitte beide anhaken.`,
+      "missing_scopes",
+    );
+  }
+  if (info.expiresAt) {
+    const date = info.expiresAt.toLocaleDateString("de-DE", { timeZone: "Europe/Berlin" });
+    return ownNumberFailure(
+      ctx,
+      "permission",
+      `Dieser Zugriffsschlüssel läuft am ${date} ab – danach könnte der Setter nicht mehr senden. Bitte einen Systemnutzer-Schlüssel mit Ablauf „Nie“ erzeugen.`,
+      "token_expires",
+    );
+  }
+  // Gibt das Token WABAs ausdrücklich frei, muss dieses dabei sein; ohne Liste gilt, was dem Systemnutzer zugewiesen ist.
+  const granted = info.granularScopes.filter((entry) => entry.scope === "whatsapp_business_management").flatMap((entry) => entry.targetIds);
+  if (granted.length > 0 && !granted.includes(data.wabaId)) return ownNumberFailure(ctx, "waba_mismatch", OWN_NUMBER_TEXTS.waba_mismatch, "waba_not_granted");
+
+  const result = await attachAccount(ctx, { token: data.accessToken, wabaId: data.wabaId, phoneNumberId: data.phoneNumberId, pin: data.pin ?? null, via: "manual" });
+  if (result.ok) return result;
+  return { ...result, message: OWN_NUMBER_TEXTS[result.reason as keyof typeof OWN_NUMBER_TEXTS] ?? result.message };
 }

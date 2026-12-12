@@ -179,3 +179,30 @@ Abbrüche im Meta-Fenster zeigt die Signup-Seite selbst an.
 - Tests: `tests/setter-whatsapp-signup.test.ts` – Meta Graph ist über
   `fetch`-Stubs nachgebildet (`META_GRAPH_BASE_URL`), kein Test erreicht echte
   Dienste.
+
+## Eigene Nummer direkt verbinden (Unternehmen, dem die App gehört)
+
+Meta lässt das Business-Portfolio, dem die Meta-App gehört, im Embedded Signup
+nicht auswählen („This Meta Business Account owns the app“). Dieses
+Unternehmen verbindet seine eigene Nummer deshalb unter *Einstellungen →
+Integrationen → WhatsApp → „Eigene Nummer direkt verbinden“*:
+
+1. developers.facebook.com → App → WhatsApp → Produktionseinrichtung: eigene
+   Rufnummer hinzufügen und per SMS/Anruf bestätigen (nicht mehr in der
+   WhatsApp-App nutzen). Verlangt Meta eine 6-stellige PIN, diese im CRM mit
+   eintragen.
+2. Bei „Nachricht senden“ unter „Von“ die Nummer wählen: darunter stehen
+   **Telefonnummer-ID** und **WhatsApp-Unternehmenskonto-ID**.
+3. Dauerhaften Zugriffsschlüssel erzeugen („Token generieren“ oder
+   Systemnutzer im Business-Manager mit App und WhatsApp-Konto, Ablauf „Nie“,
+   Berechtigungen `whatsapp_business_management` und
+   `whatsapp_business_messaging`).
+4. Die drei Werte im CRM eintragen → „Prüfen und verbinden“.
+
+Das CRM prüft den Schlüssel mit `debug_token` (gültig, für diese App, beide
+Berechtigungen, **läuft nicht ab**, ggf. freigegebenes WABA), prüft WABA und
+Nummer, abonniert die Webhooks (`subscribed_apps`), registriert die Nummer
+falls nötig (mit der angegebenen oder einer zufälligen PIN) und speichert
+Schlüssel und PIN nur verschlüsselt — wie beim Embedded Signup
+(`connectOwnNumber` in `src/server/setter/whatsapp/connections.ts`, API
+`POST /api/v1/settings/setter/whatsapp/own-number`, Recht `setter.manage`).
