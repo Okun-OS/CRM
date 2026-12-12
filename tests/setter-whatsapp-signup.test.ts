@@ -22,6 +22,7 @@ import {
   activeWaConnection,
   completeWhatsAppSignup,
   connectOwnNumber,
+  refreshExpiringWhatsAppTokens,
   createSandboxConnection,
   disconnectWaConnection,
   getWhatsAppSettings,
@@ -73,6 +74,7 @@ type Fake = {
   unsubscribeStatus: number;
   /** Ablauf des Tokens in Sekunden seit 1970; 0 = läuft nie ab. */
   expiresAt: number;
+  refreshFails: boolean;
 };
 
 type Call = { method: string; path: string; url: URL; body: string; authorization: string | null };
@@ -114,6 +116,7 @@ function freshAccount(): Fake {
     registerFails: false,
     unsubscribeStatus: 200,
     expiresAt: 0,
+    refreshFails: false,
   };
 }
 
@@ -138,6 +141,13 @@ beforeEach(() => {
     const authorization = new Headers(init.headers).get("authorization");
     calls.push({ method, path, url, body: typeof init.body === "string" ? init.body : "", authorization });
 
+    if (path === "oauth/access_token" && url.searchParams.get("grant_type") === "fb_exchange_token") {
+      if (url.searchParams.get("fb_exchange_token") !== fake.token || fake.refreshFails) {
+        return json({ error: { message: "Error validating access token: Session has expired.", code: 190 } }, 400);
+      }
+      fake.token = `ERNEUERT_${randomUUID()}`;
+      return json({ access_token: fake.token, token_type: "bearer", expires_in: 60 * 86_400 });
+    }
     if (path === "oauth/access_token") {
       return url.searchParams.get("code")?.startsWith("UNGUELTIG")
         ? json({ error: { message: "Invalid verification code format.", code: 100 } }, 400)
@@ -258,7 +268,7 @@ describe("Embedded Signup: Abschluss auf dem Server", () => {
     expect(pin).toMatch(/^\d{6}$/);
     expect(connection.credentialsCipher).toBeTruthy();
     expect(connection.credentialsCipher).not.toContain(fake.token);
-    expect(waCredentials(connection)).toEqual({ accessToken: fake.token, pin });
+    expect(waCredentials(connection)).toEqual({ accessToken: fake.token, pin, expiresAt: null });
     expect(liveAdapterReady(connection)).toBe(true);
 
     // Reihenfolge und Absicherung der Aufrufe (§11.2): Tausch ohne redirect_uri, Prüfung mit App-Token.
@@ -364,7 +374,7 @@ describe("Embedded Signup: Abschluss auf dem Server", () => {
     expect(result).toMatchObject({ ok: true, hints: [] });
     expect(calls.some((call) => call.path.endsWith("/register"))).toBe(false);
     expect(connection.numberStatus).toBe("CONNECTED");
-    expect(waCredentials(connection)).toEqual({ accessToken: fake.token, pin: null });
+    expect(waCredentials(connection)).toEqual({ accessToken: fake.token, pin: null, expiresAt: null });
   });
 
   it("behält die Verbindung, wenn die Registrierung scheitert, und gibt einen Hinweis", async () => {
@@ -375,7 +385,7 @@ describe("Embedded Signup: Abschluss auf dem Server", () => {
     expect(connection).toMatchObject({ status: "CONNECTED", numberStatus: "PENDING" });
     expect(connection.lastError).toContain("PIN Mismatch");
     expect(connection.lastErrorAt).toBeInstanceOf(Date);
-    expect(waCredentials(connection)).toEqual({ accessToken: fake.token, pin: null });
+    expect(waCredentials(connection)).toEqual({ accessToken: fake.token, pin: null, expiresAt: null });
   });
 
   it("weist auf niedrige Versandgrenzen ohne Unternehmensverifizierung hin", async () => {
@@ -469,7 +479,7 @@ describe("Eigene Nummer direkt verbinden (Unternehmen, dem die App gehört)", ()
     const register = called("POST", `${fake.numbers[0].id}/register`);
     expect(register).toHaveLength(1);
     const { pin } = JSON.parse(register[0].body) as { pin: string };
-    expect(waCredentials(connection)).toEqual({ accessToken: fake.token, pin });
+    expect(waCredentials(connection)).toEqual({ accessToken: fake.token, pin, expiresAt: null });
     expect(called("GET", "oauth/access_token")).toHaveLength(0);
     expect(called("POST", `${fake.wabaId}/subscribed_apps`)).toHaveLength(1);
     expect(liveAdapterReady(connection)).toBe(true);
@@ -507,7 +517,7 @@ describe("Eigene Nummer direkt verbinden (Unternehmen, dem die App gehört)", ()
     fake.expiresAt = Math.floor(Date.now() / 1000) + 86_400;
     const expiring = await connectOwnNumber(ctx, ownInput());
     if (expiring.ok) throw new Error("erwartet: Fehler");
-    expect(expiring.message).toMatch(/läuft am .* ab/);
+    expect(expiring.message).toMatch(/läuft schon am .* ab – vermutlich ein vorläufiger Test-Schlüssel/);
     fake.expiresAt = 0;
 
     fake.scopes = ["whatsapp_business_management"];
@@ -517,6 +527,51 @@ describe("Eigene Nummer direkt verbinden (Unternehmen, dem die App gehört)", ()
 
     expect(calls.some((call) => call.method === "POST")).toBe(false);
     expect(await prisma.waConnection.count({ where: { organizationId: ctx.organizationId } })).toBe(0);
+  });
+
+  it("nimmt 60-Tage-Schlüssel an und erneuert sie rechtzeitig automatisch", async () => {
+    fake.expiresAt = Math.floor(Date.now() / 1000) + 60 * 86_400;
+    const { ctx } = await createTestOrganization();
+    const result = await connectOwnNumber(ctx, ownInput());
+    if (!result.ok) throw new Error(`erwartet: verbunden – ${result.message}`);
+    expect(result.hints.join(" ")).toMatch(/erneuert ihn automatisch/);
+    const connection = await prisma.waConnection.findUniqueOrThrow({ where: { phoneNumberId: fake.numbers[0].id } });
+    const first = waCredentials(connection);
+    expect(first.expiresAt).not.toBeNull();
+
+    // Noch 50 Tage: nichts zu tun.
+    expect((await refreshExpiringWhatsAppTokens()).refreshed).toBe(0);
+
+    // 5 Tage vor Ablauf: neuer Schlüssel, neues Ablaufdatum, nur verschlüsselt gespeichert.
+    const soon = new Date(new Date(first.expiresAt as string).getTime() - 5 * 86_400_000);
+    const oldToken = fake.token;
+    const run = await refreshExpiringWhatsAppTokens(soon);
+    expect(run.refreshed).toBeGreaterThanOrEqual(1);
+    const refreshCall = called("GET", "oauth/access_token").find((call) => call.url.searchParams.get("fb_exchange_token") === oldToken);
+    expect(refreshCall?.url.searchParams.get("set_token_expires_in_60_days")).toBe("true");
+    expect(refreshCall?.url.searchParams.get("client_id")).toBe(APP_ID);
+    const updated = await prisma.waConnection.findUniqueOrThrow({ where: { id: connection.id } });
+    const second = waCredentials(updated);
+    expect(second.accessToken).toBe(fake.token);
+    expect(second.accessToken).not.toBe(oldToken);
+    expect(second.pin).toBe(first.pin);
+    expect(new Date(second.expiresAt as string).getTime()).toBeGreaterThan(Date.now() + 50 * 86_400_000);
+    expect(updated.credentialsCipher).not.toContain(fake.token);
+    expect(updated.lastError).toBeNull();
+  });
+
+  it("schreibt einen verständlichen Hinweis an die Verbindung, wenn das Erneuern scheitert", async () => {
+    fake.expiresAt = Math.floor(Date.now() / 1000) + 60 * 86_400;
+    const { ctx } = await createTestOrganization();
+    expect(await connectOwnNumber(ctx, ownInput())).toMatchObject({ ok: true });
+    const connection = await prisma.waConnection.findUniqueOrThrow({ where: { phoneNumberId: fake.numbers[0].id } });
+    fake.refreshFails = true;
+    const soon = new Date(Date.now() + 56 * 86_400_000);
+    const run = await refreshExpiringWhatsAppTokens(soon);
+    expect(run.failed).toBeGreaterThanOrEqual(1);
+    const updated = await prisma.waConnection.findUniqueOrThrow({ where: { id: connection.id } });
+    expect(updated.lastError).toMatch(/ließ sich nicht automatisch erneuern/);
+    expect(waCredentials(updated).accessToken).toBe(waCredentials(connection).accessToken);
   });
 
   it("meldet eine Telefonnummer-ID, die nicht zum WhatsApp-Konto gehört", async () => {

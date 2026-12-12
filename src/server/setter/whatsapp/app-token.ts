@@ -88,3 +88,24 @@ export async function debugAccessToken(token: string, app: AppCredentials): Prom
       .map((entry) => ({ scope: entry.scope, targetIds: strings(entry.target_ids).map(String) })),
   };
 }
+
+/**
+ * Systemnutzer-Schlüssel mit 60 Tagen Laufzeit erneuern (Meta: „Install Apps,
+ * Generate, Refresh, and Revoke Tokens“): GET oauth/access_token mit
+ * grant_type=fb_exchange_token und set_token_expires_in_60_days=true. Der alte
+ * Schlüssel gilt bis zu seinem Ablauf weiter.
+ */
+export async function refreshSystemUserToken(token: string, app: AppCredentials): Promise<{ accessToken: string; expiresAt: Date | null }> {
+  const body = await appGet<{ access_token?: unknown; expires_in?: unknown }>("oauth/access_token", {
+    grant_type: "fb_exchange_token",
+    client_id: app.appId,
+    client_secret: app.appSecret,
+    set_token_expires_in_60_days: "true",
+    fb_exchange_token: token,
+  });
+  if (typeof body.access_token !== "string" || !body.access_token) {
+    throw new GraphError("Meta hat keinen neuen Zugriffsschlüssel geliefert.", 200, null);
+  }
+  const seconds = typeof body.expires_in === "number" ? body.expires_in : Number(body.expires_in);
+  return { accessToken: body.access_token, expiresAt: Number.isFinite(seconds) && seconds > 0 ? new Date(Date.now() + seconds * 1000) : null };
+}

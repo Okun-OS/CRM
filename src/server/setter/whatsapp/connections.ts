@@ -19,7 +19,7 @@ import {
   type WhatsAppSignupFailure,
 } from "@/lib/setter/whatsapp-connection";
 import { GraphError, graphRequest } from "./graph";
-import { debugAccessToken, exchangeSignupCode, type TokenInfo } from "./app-token";
+import { debugAccessToken, exchangeSignupCode, refreshSystemUserToken, type TokenInfo } from "./app-token";
 import { stateMatchesActor, verifySignupState } from "./signup-state";
 
 /**
@@ -163,16 +163,22 @@ export type WaCredentials = {
   accessToken: string;
   /** Registrierungs-PIN (Zwei-Schritt-Verifizierung) — null, wenn die Nummer schon registriert war. */
   pin: string | null;
+  /** Ablauf des Schlüssels (ISO); null = läuft nie ab. 60-Tage-Schlüssel erneuert das CRM selbst. */
+  expiresAt: string | null;
 };
 
 /** Entschlüsselte Zugangsdaten. Nur im Server verwenden, nie loggen oder ausliefern. */
 export function waCredentials(connection: Pick<WaConnection, "credentialsCipher">): WaCredentials {
   if (!connection.credentialsCipher) throw new Error("Für diese WhatsApp-Verbindung sind keine Zugangsdaten gespeichert.");
-  const parsed = JSON.parse(decryptSecret(connection.credentialsCipher)) as { accessToken?: unknown; pin?: unknown };
+  const parsed = JSON.parse(decryptSecret(connection.credentialsCipher)) as { accessToken?: unknown; pin?: unknown; expiresAt?: unknown };
   if (typeof parsed.accessToken !== "string" || !parsed.accessToken) {
     throw new Error("Die gespeicherten WhatsApp-Zugangsdaten sind unvollständig.");
   }
-  return { accessToken: parsed.accessToken, pin: typeof parsed.pin === "string" ? parsed.pin : null };
+  return {
+    accessToken: parsed.accessToken,
+    pin: typeof parsed.pin === "string" ? parsed.pin : null,
+    expiresAt: typeof parsed.expiresAt === "string" ? parsed.expiresAt : null,
+  };
 }
 
 /** Alles für die Einstellungsseite „WhatsApp Business für den Setter“. */
@@ -492,6 +498,8 @@ type AttachInput = {
   /** Bekannte Zwei-Schritt-PIN; sonst wird beim Registrieren eine zufällige gesetzt. */
   pin: string | null;
   via: "embedded_signup" | "manual";
+  /** Ablauf des Schlüssels, falls er nicht dauerhaft ist. */
+  tokenExpiresAt?: Date | null;
 };
 
 /**
@@ -582,7 +590,9 @@ async function attachAccount(ctx: ActorContext, input: AttachInput): Promise<Wha
     nameStatus: number.name_status ?? null,
     numberStatus,
     businessVerified,
-    credentialsCipher: encryptSecret(JSON.stringify({ accessToken: token, pin: pin ?? input.pin })),
+    credentialsCipher: encryptSecret(
+      JSON.stringify({ accessToken: token, pin: pin ?? input.pin, expiresAt: input.tokenExpiresAt ? input.tokenExpiresAt.toISOString() : null }),
+    ),
     connectedById: ctx.userId,
     connectedAt: now,
     disconnectedAt: null,
@@ -653,6 +663,10 @@ export const ownNumberSchema = z.object({
     .or(z.literal("").transform(() => undefined)),
 });
 
+const MIN_TOKEN_LIFETIME_MS = 7 * 86_400_000;
+/** So lange vor Ablauf wird ein 60-Tage-Schlüssel erneuert. */
+const REFRESH_BEFORE_MS = 10 * 86_400_000;
+
 const OWN_NUMBER_TEXTS = {
   not_configured: "Auf dem Server fehlen META_APP_ID oder META_APP_SECRET.",
   token_invalid: "Der Zugriffsschlüssel ist ungültig oder abgelaufen. Bitte einen neuen Systemnutzer-Schlüssel erzeugen und einfügen.",
@@ -694,20 +708,87 @@ export async function connectOwnNumber(ctx: ActorContext, input: z.input<typeof 
       "missing_scopes",
     );
   }
-  if (info.expiresAt) {
-    const date = info.expiresAt.toLocaleDateString("de-DE", { timeZone: "Europe/Berlin" });
+  // Vorläufige Test-Schlüssel (Stunden bis wenige Tage) taugen nicht; 60-Tage-Systemnutzer-Schlüssel erneuert das CRM selbst.
+  if (info.expiresAt && info.expiresAt.getTime() - Date.now() < MIN_TOKEN_LIFETIME_MS) {
+    const date = info.expiresAt.toLocaleString("de-DE", { timeZone: "Europe/Berlin", dateStyle: "short", timeStyle: "short" });
     return ownNumberFailure(
       ctx,
       "permission",
-      `Dieser Zugriffsschlüssel läuft am ${date} ab – danach könnte der Setter nicht mehr senden. Bitte einen Systemnutzer-Schlüssel mit Ablauf „Nie“ erzeugen.`,
-      "token_expires",
+      `Dieser Zugriffsschlüssel läuft schon am ${date} ab – vermutlich ein vorläufiger Test-Schlüssel. Bitte einen Systemnutzer-Schlüssel erzeugen (Ablauf „Nie“ oder 60 Tage).`,
+      "token_expires_soon",
     );
   }
   // Gibt das Token WABAs ausdrücklich frei, muss dieses dabei sein; ohne Liste gilt, was dem Systemnutzer zugewiesen ist.
   const granted = info.granularScopes.filter((entry) => entry.scope === "whatsapp_business_management").flatMap((entry) => entry.targetIds);
   if (granted.length > 0 && !granted.includes(data.wabaId)) return ownNumberFailure(ctx, "waba_mismatch", OWN_NUMBER_TEXTS.waba_mismatch, "waba_not_granted");
 
-  const result = await attachAccount(ctx, { token: data.accessToken, wabaId: data.wabaId, phoneNumberId: data.phoneNumberId, pin: data.pin ?? null, via: "manual" });
-  if (result.ok) return result;
+  const result = await attachAccount(ctx, {
+    token: data.accessToken,
+    wabaId: data.wabaId,
+    phoneNumberId: data.phoneNumberId,
+    pin: data.pin ?? null,
+    via: "manual",
+    tokenExpiresAt: info.expiresAt,
+  });
+  if (result.ok) {
+    if (info.expiresAt) {
+      const date = info.expiresAt.toLocaleDateString("de-DE", { timeZone: "Europe/Berlin" });
+      result.hints.push(`Der Zugriffsschlüssel gilt bis ${date}. Das CRM erneuert ihn automatisch rechtzeitig vorher.`);
+    }
+    return result;
+  }
   return { ...result, message: OWN_NUMBER_TEXTS[result.reason as keyof typeof OWN_NUMBER_TEXTS] ?? result.message };
+}
+
+/**
+ * 60-Tage-Schlüssel rechtzeitig erneuern (stündlich vom Worker aufgerufen).
+ * Scheitert es, steht der Grund an der Verbindung — die Einstellungsseite zeigt ihn.
+ */
+export async function refreshExpiringWhatsAppTokens(now = new Date()): Promise<{ refreshed: number; failed: number }> {
+  const { appId, appSecret } = waSignupConfig();
+  if (!appId || !appSecret) return { refreshed: 0, failed: 0 };
+  const connections = await prisma.waConnection.findMany({
+    where: { mode: "LIVE", status: "CONNECTED", credentialsCipher: { not: null } },
+  });
+  let refreshed = 0;
+  let failed = 0;
+  for (const connection of connections) {
+    let credentials: WaCredentials;
+    try {
+      credentials = waCredentials(connection);
+    } catch {
+      continue;
+    }
+    if (!credentials.expiresAt) continue;
+    const expiresAt = new Date(credentials.expiresAt);
+    if (Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() - now.getTime() > REFRESH_BEFORE_MS) continue;
+    try {
+      const next = await refreshSystemUserToken(credentials.accessToken, { appId, appSecret });
+      const nextExpiresAt = next.expiresAt ?? (await debugAccessToken(next.accessToken, { appId, appSecret })).expiresAt;
+      await prisma.waConnection.update({
+        where: { id: connection.id },
+        data: {
+          credentialsCipher: encryptSecret(
+            JSON.stringify({ accessToken: next.accessToken, pin: credentials.pin, expiresAt: nextExpiresAt ? nextExpiresAt.toISOString() : null }),
+          ),
+          lastError: null,
+          lastErrorAt: null,
+        },
+      });
+      refreshed++;
+    } catch (error) {
+      if (!(error instanceof GraphError)) throw error;
+      failed++;
+      const date = expiresAt.toLocaleDateString("de-DE", { timeZone: "Europe/Berlin" });
+      logWarn("whatsapp.token_refresh_failed", { organizationId: connection.organizationId, connectionId: connection.id, reason: error.message });
+      await prisma.waConnection.update({
+        where: { id: connection.id },
+        data: {
+          lastError: `Der WhatsApp-Zugriffsschlüssel ließ sich nicht automatisch erneuern (Meta meldet: ${error.message}). Bitte bis ${date} unter „Eigene Nummer direkt verbinden“ einen neuen Schlüssel eintragen.`,
+          lastErrorAt: now,
+        },
+      });
+    }
+  }
+  return { refreshed, failed };
 }

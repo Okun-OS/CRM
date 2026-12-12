@@ -9,6 +9,7 @@ import { runDueJobs } from "@/server/jobs/queue";
 import { registerSetterJobs } from "@/server/setter/jobs";
 import { maintenanceJob as setterMaintenance } from "@/server/setter/engine";
 import { runWeeklySetterReports } from "@/server/setter/analytics";
+import { refreshExpiringWhatsAppTokens } from "@/server/setter/whatsapp/connections";
 
 /**
  * Hintergrundarbeit im Serverprozess.
@@ -91,6 +92,8 @@ export function startWebhookWorker(): void {
   // WhatsApp-Setter: hängende Sendungen alle 5 Minuten aufräumen (nie nachsenden).
   setInterval(() => void setterMaintenance().catch((error) => logError("webhook_worker.setter_maintenance_failed", error)), SETTER_MAINTENANCE_MS).unref();
   setInterval(() => void runWeeklySetterReports().catch((error) => logError("webhook_worker.setter_report_failed", error)), SETTER_REPORT_MS).unref();
+  // 60-Tage-Schlüssel eigener WhatsApp-Nummern rechtzeitig erneuern.
+  setInterval(() => void refreshExpiringWhatsAppTokens().catch((error) => logError("webhook_worker.whatsapp_token_refresh_failed", error)), SETTER_REPORT_MS).unref();
   logInfo("webhook_worker.started", { intervalMs: DELIVERY_INTERVAL_MS });
 }
 

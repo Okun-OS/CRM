@@ -339,8 +339,10 @@ function OwnNumberCard({ onChanged }: { onChanged: () => Promise<void> }) {
                 <strong>WhatsApp-Unternehmenskonto-ID</strong>.
               </li>
               <li>
-                Dort „Token generieren“ (dauerhafter Zugriffsschlüssel) – oder im Business-Manager einen Systemnutzer anlegen, ihm App und WhatsApp-Konto
-                zuweisen und einen Schlüssel mit Ablauf „Nie“ und den Berechtigungen whatsapp_business_management und whatsapp_business_messaging erzeugen.
+                Zugriffsschlüssel über einen <strong>Systemnutzer</strong>: business.facebook.com/settings → Systemnutzer → „Hinzufügen“ (Rolle
+                Admin) → Systemnutzer anklicken → „Assets zuweisen“ → Ihre App mit „App verwalten“ → Seite neu laden → „Token generieren“: App
+                wählen, Ablauf „Nie“ (oder 60 Tage – das CRM erneuert ihn dann automatisch), Berechtigungen business_management,
+                whatsapp_business_management und whatsapp_business_messaging.
               </li>
             </ol>
             <p>Der Schlüssel gehört nur in dieses Feld: Er wird geprüft, verschlüsselt gespeichert und nie wieder angezeigt.</p>
@@ -353,7 +355,7 @@ function OwnNumberCard({ onChanged }: { onChanged: () => Promise<void> }) {
               <Input id="own-phone-id" inputMode="numeric" autoComplete="off" value={form.phoneNumberId} onChange={set("phoneNumberId")} placeholder="z. B. 109876543210987" />
             </Field>
           </div>
-          <Field label="Dauerhafter Zugriffsschlüssel" htmlFor="own-token" required hint="Beginnt meist mit „EAA…“. Wird nur verschlüsselt gespeichert.">
+          <Field label="Zugriffsschlüssel des Systemnutzers" htmlFor="own-token" required hint="Beginnt meist mit „EAA…“. Wird nur verschlüsselt gespeichert; 60-Tage-Schlüssel erneuert das CRM selbst.">
             <Input id="own-token" type="password" autoComplete="off" spellCheck={false} value={form.accessToken} onChange={set("accessToken")} />
           </Field>
           <Field label="Zwei-Schritt-PIN (optional)" htmlFor="own-pin" hint="Nur nötig, wenn Meta beim Registrieren der Nummer eine 6-stellige PIN verlangt hat.">
