@@ -304,6 +304,8 @@ export function templateValues(input: {
   offer?: string | null;
   campaign?: string | null;
   company?: string | null;
+  /** Termin für {{termin_datum}} / {{termin_uhrzeit}} (Erinnerung, No-Show). */
+  appointment?: { date: string; time: string } | null;
 }): Record<(typeof TEMPLATE_VARIABLES)[number], string | null> {
   return {
     vorname: input.firstName ?? null,
@@ -311,5 +313,7 @@ export function templateValues(input: {
     angebot: input.offer ?? null,
     kampagne: input.campaign ?? null,
     unternehmen: input.company ?? null,
+    termin_datum: input.appointment?.date ?? null,
+    termin_uhrzeit: input.appointment?.time ?? null,
   };
 }

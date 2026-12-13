@@ -8,6 +8,7 @@ import { applySimulationInsight, rateSimulation, simulateTurn, startSimulation }
 import { previewReactivation, startReactivation } from "@/server/setter/reactivation";
 import { setSetterAiOverride } from "@/server/setter/ai";
 import { sendJob } from "@/server/setter/engine";
+import { reminderJob } from "@/server/setter/booking";
 import { defaultDefinition } from "@/lib/setter/definition";
 import type { SetterDecision } from "@/lib/setter/guards";
 import { createTestOrganization } from "./setup/factories";
@@ -230,6 +231,43 @@ describe("Terminerinnerung", () => {
     });
     expect(await sendJob({ messageId: message.id })).toBe("cancel:appointment_not_upcoming");
     expect(await prisma.waMessage.findUniqueOrThrow({ where: { id: message.id } })).toMatchObject({ status: "CANCELLED", blockReason: "appointment_not_upcoming" });
+  });
+});
+
+describe("Terminerinnerung mit Datum und Uhrzeit", () => {
+  it("füllt {{termin_datum}} und {{termin_uhrzeit}} in der Zeitzone des Setters", async () => {
+    const { ctx } = await setup({ activate: true });
+    const reminder = await prisma.waTemplate.create({
+      data: {
+        organizationId: ctx.organizationId,
+        name: "terminerinnerung",
+        baseName: "terminerinnerung",
+        category: "utility",
+        purpose: "reminder",
+        body: "Hallo {{vorname}}, kurze Erinnerung: Dein Termin ist am {{termin_datum}} um {{termin_uhrzeit}}. Bis dann!",
+        variables: ["vorname", "termin_datum", "termin_uhrzeit"],
+        status: "APPROVED",
+      },
+    });
+    const overview = await getSetterOverview(ctx);
+    const draft = structuredClone(overview.draft);
+    draft.booking.reminderTemplateId = reminder.id;
+    draft.booking.reminderHoursBefore = 24;
+    await saveSetterDraft(ctx, { definition: draft, expectedRevision: overview.revision });
+    await publishSetter(ctx);
+
+    const lead = await createLead(ctx, { firstName: "Mia", lastName: "Muster", phone: "0151 7778889", status: "new", whatsappConsent: true });
+    await prisma.waConversation.create({
+      data: { organizationId: ctx.organizationId, leadId: lead.id, phone: "+491517778889", openKey: `${ctx.organizationId}:+491517778889`, source: "crm", aiState: "ACTIVE" },
+    });
+    // Dienstag, 16. März 2027, 14:30 Uhr in Berlin (Winterzeit, UTC+1)
+    const meeting = await prisma.meeting.create({
+      data: { organizationId: ctx.organizationId, leadId: lead.id, title: "Erstgespräch", startAt: new Date("2027-03-16T13:30:00Z"), endAt: new Date("2027-03-16T14:00:00Z"), status: "SCHEDULED", ownerId: ctx.userId },
+    });
+    await reminderJob({ meetingId: meeting.id });
+    const message = await prisma.waMessage.findFirstOrThrow({ where: { organizationId: ctx.organizationId, purpose: "reminder" } });
+    expect(message.body).toBe("Hallo Mia, kurze Erinnerung: Dein Termin ist am Dienstag, 16. März um 14:30 Uhr. Bis dann!");
+    expect(message.templateParams).toEqual(["Mia", "Dienstag, 16. März", "14:30 Uhr"]);
   });
 });
 

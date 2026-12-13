@@ -39,7 +39,10 @@ export function detectAppointmentChange(text: string): "reschedule" | "cancel" |
 
 /* ── Vorlagen (§6) ────────────────────────────────────────────────────── */
 
-export const TEMPLATE_VARIABLES = ["vorname", "nachname", "angebot", "kampagne", "unternehmen"] as const;
+export const TEMPLATE_VARIABLES = ["vorname", "nachname", "angebot", "kampagne", "unternehmen", "termin_datum", "termin_uhrzeit"] as const;
+/** Termin-Platzhalter gibt es nur, wo es einen Termin gibt — sonst bliebe der Wert leer und Meta lehnte die Nachricht ab. */
+export const APPOINTMENT_VARIABLES = ["termin_datum", "termin_uhrzeit"] as const;
+export const APPOINTMENT_TEMPLATE_PURPOSES = ["reminder", "no_show"] as const;
 export type TemplateVariable = (typeof TEMPLATE_VARIABLES)[number];
 export const TEMPLATE_NAME = /^[a-z0-9_]{1,100}$/;
 const VARIABLE = /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g;
@@ -51,7 +54,7 @@ export function templateVariables(body: string): string[] {
   return seen;
 }
 
-export function validateTemplate(input: { name: string; body: string }): string[] {
+export function validateTemplate(input: { name: string; body: string; purpose?: string }): string[] {
   const errors: string[] = [];
   if (!TEMPLATE_NAME.test(input.name)) errors.push("Name: nur Kleinbuchstaben, Ziffern und _ (höchstens 100 Zeichen).");
   const body = input.body.trim();
@@ -60,6 +63,10 @@ export function validateTemplate(input: { name: string; body: string }): string[
   if (unknown.length) errors.push(`Unbekannte Variablen: ${unknown.map((name) => `{{${name}}}`).join(", ")}.`);
   if (/^\{\{/.test(body) || /\}\}$/.test(body)) errors.push("Eine Variable darf nicht am Anfang oder Ende stehen.");
   if (/\}\}\s*\{\{/.test(body)) errors.push("Zwischen zwei Variablen muss Text stehen.");
+  const usesAppointment = templateVariables(body).some((name) => (APPOINTMENT_VARIABLES as readonly string[]).includes(name));
+  if (usesAppointment && input.purpose && !(APPOINTMENT_TEMPLATE_PURPOSES as readonly string[]).includes(input.purpose)) {
+    errors.push("{{termin_datum}} und {{termin_uhrzeit}} gibt es nur in Vorlagen für Terminerinnerung und No-Show-Nachfassen.");
+  }
   return errors;
 }
 
@@ -75,6 +82,8 @@ export const TEMPLATE_EXAMPLES: Record<string, string> = {
   nachname: "Mustermann",
   angebot: "unser Angebot",
   kampagne: "Frühjahrsaktion",
+  termin_datum: "Dienstag, 15. Dezember",
+  termin_uhrzeit: "14:30 Uhr",
 };
 
 /** Leerzeichen vor Satzzeichen und doppelte Leerzeichen entfernen. */

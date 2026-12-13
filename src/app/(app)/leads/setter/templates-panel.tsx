@@ -105,7 +105,7 @@ export function TemplatesPanel({ templates, canManage, onChanged }: { templates:
         open={Boolean(form)}
         onClose={() => setForm(null)}
         title={form?.id ? "Vorlage bearbeiten" : "Vorlage anlegen"}
-        description="Platzhalter: {{vorname}}, {{nachname}}, {{angebot}}, {{kampagne}}, {{unternehmen}}. Nicht am Anfang oder Ende, nicht direkt hintereinander."
+        description="Platzhalter: {{vorname}}, {{nachname}}, {{angebot}}, {{kampagne}}, {{unternehmen}} – in Terminerinnerung und No-Show-Nachfassen zusätzlich {{termin_datum}} und {{termin_uhrzeit}}. Nicht am Anfang oder Ende, nicht direkt hintereinander."
         size="lg"
         footer={
           <>

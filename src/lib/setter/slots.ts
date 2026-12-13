@@ -40,6 +40,12 @@ export function slotLabel(start: Date, end: Date, timeZone: string): string {
   return `${format.day.format(start)}, ${format.time.format(start)}–${format.time.format(end)} Uhr`;
 }
 
+/** Für Vorlagen: „Dienstag, 14. Mai“ und „10:00 Uhr“. */
+export function appointmentParts(start: Date, timeZone: string): { date: string; time: string } {
+  const format = formats(timeZone);
+  return { date: format.day.format(start), time: `${format.time.format(start)} Uhr` };
+}
+
 /** „Dienstag, 14. Mai, 10:00 Uhr“ — für einen bestehenden Termin. */
 export function appointmentLabel(start: Date, timeZone: string): string {
   const format = formats(timeZone);

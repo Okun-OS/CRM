@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { emitDomainEvent } from "@/lib/events";
 import { logError, logWarn } from "@/lib/logger";
 import { cancelJobs, enqueue } from "@/server/jobs/queue";
-import { computeFreeSlots, appointmentLabel, slotListText, type Slot } from "@/lib/setter/slots";
+import { computeFreeSlots, appointmentLabel, appointmentParts, slotListText, type Slot } from "@/lib/setter/slots";
 import { renderTemplate } from "@/lib/setter/rules";
 import { nextBusinessTime } from "@/lib/setter/time";
 import { templateValues, type SetterDefinition } from "@/lib/setter/definition";
@@ -267,7 +267,17 @@ export async function reminderJob(payload: { meetingId: string }): Promise<strin
   const template = await prisma.waTemplate.findFirst({ where: { id: templateId, organizationId: meeting.organizationId } });
   if (!template || template.status !== "APPROVED") return "template_not_approved";
   const timeZone = setter.definition.timing.timezone;
-  const rendered = renderTemplate(template.body, templateValues({ firstName: lead.firstName, lastName: lead.lastName, offer: setter.definition.offer.name || null, company: setter.company }), setter.definition.firstMessage.fallbacks);
+  const rendered = renderTemplate(
+    template.body,
+    templateValues({
+      firstName: lead.firstName,
+      lastName: lead.lastName,
+      offer: setter.definition.offer.name || null,
+      company: setter.company,
+      appointment: appointmentParts(meeting.startAt, timeZone),
+    }),
+    setter.definition.firstMessage.fallbacks,
+  );
   try {
     const message = await prisma.waMessage.create({
       data: {
@@ -395,7 +405,17 @@ export async function noShowJob(payload: { meetingId: string }): Promise<string>
   if (!conversation || conversation.optOutAt || conversation.aiState !== "ACTIVE") return "conversation_unavailable";
   if (await isSuppressed(meeting.organizationId, conversation.phone)) return "suppressed";
   const timing = setter.definition.timing;
-  const rendered = renderTemplate(template.body, templateValues({ firstName: lead.firstName, lastName: lead.lastName, offer: setter.definition.offer.name || null, company: setter.company }), setter.definition.firstMessage.fallbacks);
+  const rendered = renderTemplate(
+    template.body,
+    templateValues({
+      firstName: lead.firstName,
+      lastName: lead.lastName,
+      offer: setter.definition.offer.name || null,
+      company: setter.company,
+      appointment: appointmentParts(meeting.startAt, timing.timezone),
+    }),
+    setter.definition.firstMessage.fallbacks,
+  );
   const scheduledFor = nextBusinessTime(new Date(), timing.businessHours, timing.timezone);
   try {
     const message = await prisma.waMessage.create({

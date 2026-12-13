@@ -54,7 +54,7 @@ export async function listTemplates(ctx: ActorContext) {
 export async function createTemplate(ctx: ActorContext, input: z.input<typeof templateInput>) {
   assertPermission(ctx, "setter.manage");
   const data = templateInput.parse(input);
-  const errors = validateTemplate({ name: data.baseName, body: data.body });
+  const errors = validateTemplate({ name: data.baseName, body: data.body, purpose: data.purpose });
   if (errors.length) throw ValidationError(errors.join(" "), { errors });
   const existing = await prisma.waTemplate.findFirst({ where: { ...scope(ctx), baseName: data.baseName }, select: { id: true } });
   if (existing) throw Conflict(`Es gibt schon eine Vorlage „${data.baseName}“. Bitte diese bearbeiten oder einen anderen Namen wählen.`);
@@ -90,7 +90,7 @@ export async function updateTemplate(ctx: ActorContext, id: string, input: { bod
 
   if (template.status === "SUBMITTED") throw Conflict("Die Vorlage ist bei Meta in Prüfung und kann gerade nicht geändert werden.");
   if (template.status === "DRAFT" || template.status === "REJECTED") {
-    const errors = validateTemplate({ name: template.name, body });
+    const errors = validateTemplate({ name: template.name, body, purpose });
     if (errors.length) throw ValidationError(errors.join(" "), { errors });
     const updated = await prisma.waTemplate.update({
       where: { id: template.id },
@@ -101,7 +101,7 @@ export async function updateTemplate(ctx: ActorContext, id: string, input: { bod
   const family = await prisma.waTemplate.findMany({ where: { ...scope(ctx), baseName: template.baseName }, select: { version: true } });
   const version = Math.max(...family.map((entry) => entry.version)) + 1;
   const name = `${template.baseName}_v${version}`.slice(0, 100);
-  const errors = validateTemplate({ name, body });
+  const errors = validateTemplate({ name, body, purpose });
   if (errors.length) throw ValidationError(errors.join(" "), { errors });
   const created = await prisma.waTemplate.create({
     data: {
@@ -137,7 +137,7 @@ export async function submitTemplate(ctx: ActorContext, id: string) {
   assertPermission(ctx, "setter.manage");
   const template = assertFound(await prisma.waTemplate.findFirst({ where: { id, ...scope(ctx) } }), "Die Vorlage wurde nicht gefunden.");
   if (template.status !== "DRAFT") throw Conflict("Nur Entwürfe können eingereicht werden.");
-  const errors = validateTemplate({ name: template.name, body: template.body });
+  const errors = validateTemplate({ name: template.name, body: template.body, purpose: template.purpose });
   if (errors.length) throw ValidationError(errors.join(" "), { errors });
   const connection = await resolveConnection(ctx.organizationId);
   if (!connection || !adapterReady(connection)) throw ValidationError("Für das Einreichen muss eine WhatsApp-Rufnummer verbunden sein.");

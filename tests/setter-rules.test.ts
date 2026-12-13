@@ -103,6 +103,11 @@ describe("Erkennung in Lead-Nachrichten", () => {
 describe("Vorlagen", () => {
   it("prüft Name, Länge, Variablen und Stellung", () => {
     expect(validateTemplate({ name: "erstnachricht", body: "Hallo {{vorname}}, danke für dein Interesse an {{angebot}}!" })).toEqual([]);
+    // Termin-Platzhalter nur in Erinnerung und No-Show-Nachfassen
+    const reminder = "Hallo {{vorname}}, dein Termin ist am {{termin_datum}} um {{termin_uhrzeit}}. Bis dann!";
+    expect(validateTemplate({ name: "terminerinnerung", body: reminder, purpose: "reminder" })).toEqual([]);
+    expect(validateTemplate({ name: "noshow", body: reminder, purpose: "no_show" })).toEqual([]);
+    expect(validateTemplate({ name: "erstnachricht", body: reminder, purpose: "first_message" }).join(" ")).toMatch(/nur in Vorlagen für Terminerinnerung/);
     const errors = validateTemplate({ name: "Erst-Nachricht", body: "{{vorname}}{{nachname}} hallo {{rabatt}}" });
     expect(errors.join(" ")).toMatch(/Kleinbuchstaben/);
     expect(errors.join(" ")).toMatch(/Unbekannte Variablen: \{\{rabatt\}\}/);
